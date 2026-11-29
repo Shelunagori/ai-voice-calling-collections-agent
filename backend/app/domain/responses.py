@@ -48,6 +48,7 @@ class Act(StrEnum):
     STOP_CONTACT_ACK = "STOP_CONTACT_ACK"
     CLARIFY = "CLARIFY"
     REPROMPT_SILENCE = "REPROMPT_SILENCE"
+    RESUMED = "RESUMED"  # the call's media stream was restored after a drop / server hand-off
     SILENCE_END = "SILENCE_END"
     CLOSING = "CLOSING"
 
@@ -201,6 +202,10 @@ T: dict[Act, dict[Language, str]] = {
     Act.REPROMPT_SILENCE: {
         Language.EN: "Hello, are you still there?",
         Language.JA: "もしもし、聞こえていらっしゃいますか。",
+    },
+    Act.RESUMED: {
+        Language.EN: "Sorry about that, we were briefly disconnected.",
+        Language.JA: "失礼いたしました。通話が一時的に途切れておりました。",
     },
     Act.SILENCE_END: {
         Language.EN: "I haven't heard anything, so I'll end the call now. Goodbye.",

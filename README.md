@@ -348,7 +348,6 @@ docs/                     architecture, voice runtime, policy, evaluation, telep
 - model-based VAD and turn detection;
 - streaming LLM → sentence-level TTS;
 - a live benchmark with p95 targets;
-- Redis-backed sessions for multiple replicas;
 - warm human hand-off;
 - real SMS/e-mail providers;
 - counsel-reviewed consent and recording disclosures;

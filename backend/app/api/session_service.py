@@ -63,7 +63,10 @@ async def open_session(
     call_id: str | None = None,
     session_id: uuid.UUID | None = None,
     contact: str | None = None,
+    restore: dict[str, Any] | None = None,
 ) -> tuple[VoiceSession, DbRecorder]:
+    """Open a session. With `restore` (a call checkpoint) the session continues an existing
+    call: same session id and database row, state and turn numbering carried over."""
     sc = get_scenario(scenario_key)
     loaded = await state.repo.get_account(sc.key)
     debtor, account = loaded if loaded else (sc.debtor, sc.account)
@@ -90,6 +93,13 @@ async def open_session(
         session_id=sid,
         call_id=call_id,
     )
+    if restore is not None:
+        sess.restore_checkpoint(restore, persisted_turns=await state.repo.turn_count(sid))
+        rec.start()
+        state.sessions[sid] = sess
+        metrics.inc("sessions_resumed", {"channel": channel.value})
+        metrics.set("active_sessions", len(state.sessions))
+        return sess, rec
     if channel == Channel.BROWSER:
         d = sess.c.policy.reviewer_initiated_contact(sid, clock.now())
         sess.c.audit.record(AuditType.POLICY_DECISION, 0, **d.to_dict())

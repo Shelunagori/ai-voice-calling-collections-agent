@@ -96,6 +96,22 @@ class Settings(BaseSettings):
     rate_limit_sessions_per_minute: int = 10
     rate_limit_calls_per_hour: int = 5
 
+    # Shared state for multiple replicas (pending calls, rate limits, call checkpoints,
+    # session owners). Empty = in-process store, single replica (the previous behaviour).
+    redis_url: str = ""
+    # Resume a phone call on the same CallSid after the media stream dropped, the server
+    # crashed or a redeploy handed it off. Survives a process restart only with REDIS_URL.
+    call_resume_enabled: bool = True
+    max_call_resumes: int = 2
+
+    # Cost estimation (per-call usage x these rates). 0 = not configured: the estimate is
+    # then reported as unknown instead of guessing. Set them from your own provider invoices.
+    cost_currency: str = "USD"
+    cost_telephony_per_min: float = 0.0
+    cost_stt_per_min: float = 0.0
+    cost_tts_per_1k_chars: float = 0.0
+    cost_llm_per_request: float = 0.0
+
     # Demo policy (simulated; NOT legal requirements)
     # POLICY_COUNTRY=JP applies the simulated calling window below to outbound contact.
     # Empty (POLICY_COUNTRY=) or any other country -> window NOT_APPLICABLE. Read from the raw

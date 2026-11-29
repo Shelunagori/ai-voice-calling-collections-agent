@@ -178,6 +178,50 @@ class ConversationController:
         self._plan([Act.GREETING], out)
         return out
 
+    # ------------------------------------------------------------------ resume
+    def checkpoint(self) -> dict[str, object]:
+        """Everything needed to continue this conversation in another process."""
+        return {
+            "collection": self.state.snapshot(),
+            "turn_index": self.turn_index,
+            "last_agent_text": self.last_agent_text,
+        }
+
+    def restore(self, cp: dict[str, object]) -> None:
+        """Load a checkpoint taken on the same phone call (same CallSid).
+
+        Identity stays as it was: it is the same live call with the same person. What the
+        caller may not have heard is never assumed heard: a read-back must be played again
+        before a "yes" can confirm a promise (D4).
+        """
+        col = cp["collection"]
+        assert isinstance(col, dict)
+        st = CollectionState.from_snapshot(col)
+        if st.session_id != self.state.session_id:
+            raise ValueError("checkpoint belongs to another session")
+        st.readback_delivered = False
+        st.silence_reprompts = 0
+        self.state = st
+        self.turn_index = int(cp.get("turn_index") or 0)  # type: ignore[call-overload]
+        self.last_agent_text = str(cp.get("last_agent_text") or "")
+
+    def resume(self, resume_count: int) -> TurnOutcome:
+        """First utterance after the media stream was restored: apologise, re-ask."""
+        out = self._new_outcome()
+        if self.state.ended:
+            self._plan([Act.CLOSING], out)
+            out.effects.append(Effect.END_CALL)
+            return out
+        self.audit.record(
+            AuditType.CALL_RESUMED,
+            self.turn_index,
+            phase=self.state.phase.value,
+            identity_status=self.state.identity_status.value,
+            resume_count=resume_count,
+        )
+        self._plan([Act.RESUMED, *self._current_question()], out)
+        return out
+
     def on_silence(self) -> TurnOutcome:
         out = self._new_outcome()
         if self.state.ended:

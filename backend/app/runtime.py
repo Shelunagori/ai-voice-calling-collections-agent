@@ -21,6 +21,7 @@ from .domain.realizer import LLMRealizer, TemplateRealizer
 from .domain.understanding import Understanding
 from .providers.base import LLMProvider, Notifier, STTProvider, TelephonyProvider, TTSProvider
 from .voice.session import Recorder, RuntimeConfig, SessionDeps, Sleep, Transport, VoiceSession
+from .voice.usage import CallUsage, MeteredLLM, MeteredSTT, MeteredTTS
 
 
 @dataclass
@@ -76,7 +77,9 @@ def build_session(
         clock=clock,
         audit=audit,
     )
-    llm = providers.llm if use_llm else None
+    # Each session meters its own use of the shared providers (see voice/usage.py).
+    usage = CallUsage()
+    llm = MeteredLLM(providers.llm, usage) if (use_llm and providers.llm is not None) else None
     understanding = Understanding(llm, settings.llm_timeout_s, clock.monotonic)
     realizer: TemplateRealizer | LLMRealizer
     if settings.response_mode == "llm" and llm is not None:
@@ -93,13 +96,14 @@ def build_session(
         controller=controller,
         understanding=understanding,
         realizer=realizer,
-        tts=providers.tts,
-        stt=providers.stt,
+        tts=MeteredTTS(providers.tts, usage),
+        stt=MeteredSTT(providers.stt, usage) if providers.stt is not None else None,
         telephony=providers.telephony,
         notifier=providers.notifier,
         monotonic=clock.monotonic,
         sleep=sleep,
         provider_labels=dict(providers.labels),
+        usage=usage,
     )
     if recorder is not None:
         deps.recorder = recorder

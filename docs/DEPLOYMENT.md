@@ -52,7 +52,8 @@ and rate-limit counters are in-process and do not (D6).
    4. After it is healthy, the session, its audit trail and E's "not eligible" flag are still there.
 7. Data recorded before this change was in the old container's SQLite file and cannot be recovered.
 4. Generate a public domain. Health check: `/ready` (configured in `railway.json`).
-5. Keep **1 replica** (sessions are stateful in-process; see DECISIONS.md D6). `drainingSeconds: 20` +
+5. Keep **1 replica** unless `REDIS_URL` is set (see DECISIONS.md D6, D20, D21). With Redis, more replicas
+   can run, and a redeploy hands live phone calls to a running replica instead of ending them. `drainingSeconds: 20` +
    uvicorn `--timeout-graceful-shutdown 20` let live sessions end cleanly on redeploy.
 6. Optional providers: add the Cloudflare / Cartesia / Twilio variables from `.env.example`. For Twilio set
    `TWILIO_WEBHOOK_BASE_URL=https://<backend-domain>`.

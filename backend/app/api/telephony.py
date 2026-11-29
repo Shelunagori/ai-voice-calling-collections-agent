@@ -20,7 +20,7 @@ import re
 import time
 import uuid
 from typing import Any
-from xml.sax.saxutils import quoteattr
+from xml.sax.saxutils import escape, quoteattr
 
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
@@ -42,8 +42,10 @@ E164 = re.compile(r"^\+[1-9]\d{7,14}$")
 TERMINAL_STATUSES = {"completed", "busy", "failed", "no-answer", "canceled"}
 
 
-PENDING_TTL_S = 600
-PENDING_MAX = 100
+# Endings after which the same phone call may continue on a new media stream (call resume).
+RESUMABLE_REASONS = {"media_stream_disconnected", "server_handoff", "superseded", "server_error"}
+OWNER_REFRESH_S = 20.0
+HANGUP_TWIML = "<?xml version='1.0' encoding='UTF-8'?><Response><Hangup/></Response>"
 
 
 def stream_token(auth_token: str, session_id: str) -> str:
@@ -56,15 +58,6 @@ def require_telephony(state: AppState = Depends(get_state)) -> None:
     """Telephony endpoints do not exist unless telephony is enabled *and* configured."""
     if not state.settings.telephony_active:
         raise HTTPException(404, "not found")
-
-
-def _remember_pending(state: AppState, sid: str, ctx: dict[str, Any]) -> None:
-    now = time.monotonic()
-    for k in [k for k, v in state.pending_calls.items() if now - v.get("created", now) > PENDING_TTL_S]:
-        state.pending_calls.pop(k, None)
-    while len(state.pending_calls) >= PENDING_MAX:
-        state.pending_calls.pop(next(iter(state.pending_calls)))
-    state.pending_calls[sid] = {**ctx, "created": now}
 
 
 def _public_url(state: AppState, request: Request) -> str:
@@ -95,7 +88,7 @@ async def start_call(body: CallRequest, request: Request, state: AppState = Depe
     s = state.settings
     if not s.telephony_active:
         raise HTTPException(409, "telephony disabled: set TELEPHONY_ENABLED=true and Twilio credentials")
-    if not state.limiter.allow("call", client_ip(request), s.rate_limit_calls_per_hour, 3600):
+    if not await state.shared.allow("call", client_ip(request), s.rate_limit_calls_per_hour, 3600):
         raise HTTPException(429, "call rate limit reached")
     if not E164.match(body.to):
         raise HTTPException(403, "destination is not a valid E.164 number")
@@ -126,8 +119,7 @@ async def start_call(body: CallRequest, request: Request, state: AppState = Depe
     except ProviderError as e:
         raise HTTPException(502, f"telephony provider error: {e.kind.value}") from e
     await state.repo.increment_contact_attempts(account.account_id)
-    _remember_pending(
-        state,
+    await state.shared.put_pending(
         str(sid),
         {
             "scenario": key,
@@ -145,15 +137,55 @@ async def start_call(body: CallRequest, request: Request, state: AppState = Depe
     }
 
 
+def _stream_twiml(state: AppState, sid: str) -> str:
+    s = state.settings
+    base = s.twilio_webhook_base_url.rstrip("/")
+    ws_base = base.replace("https://", "wss://").replace("http://", "ws://")
+    token = stream_token(s.twilio_auth_token, sid)
+    # When the stream ends without a hang-up (dropped WebSocket, crashed or redeploying
+    # replica), Twilio moves on to <Redirect> and asks us how to continue the same call.
+    redirect = (
+        f"<Redirect method='POST'>{escape(f'{base}/telephony/twilio/voice?session_id={sid}&resume=1')}</Redirect>"
+        if s.call_resume_enabled
+        else ""
+    )
+    return (
+        "<?xml version='1.0' encoding='UTF-8'?><Response><Connect>"
+        f"<Stream url={quoteattr(ws_base + '/telephony/twilio/media')}>"
+        f"<Parameter name='session_id' value={quoteattr(sid)}/>"
+        f"<Parameter name='token' value={quoteattr(token)}/>"
+        f"</Stream></Connect>{redirect}</Response>"
+    )
+
+
+async def _resumable_checkpoint(state: AppState, sid: str, call_sid: str) -> dict[str, Any] | None:
+    """A checkpoint may only continue the phone call it was taken on, a bounded number of times."""
+    if not state.settings.call_resume_enabled or not sid:
+        return None
+    cp = await state.shared.load_checkpoint(sid)
+    if not cp or not call_sid or (cp.get("call") or {}).get("call_id") != call_sid:
+        return None
+    if int(cp.get("resume_count") or 0) >= state.settings.max_call_resumes:
+        await state.shared.delete_checkpoint(sid)
+        metrics.inc("call_resume_refused", {"reason": "max_resumes"})
+        return None
+    return cp
+
+
 @router.post("/telephony/twilio/voice", dependencies=[Depends(require_telephony)])
 async def twilio_voice(request: Request, state: AppState = Depends(get_state)) -> Response:
     form = await _verified_form(request, state)
     sid = request.query_params.get("session_id") or ""
-    if sid not in state.pending_calls:
+    if request.query_params.get("resume") == "1":
+        cp = await _resumable_checkpoint(state, sid, form.get("CallSid", ""))
+        if cp is None:
+            return Response(HANGUP_TWIML, media_type="application/xml")
+        metrics.inc("call_resume_requested")
+        return Response(_stream_twiml(state, sid), media_type="application/xml")
+    if not await state.shared.has_pending(sid):
         # Inbound (or unknown) call: start a fresh verification-first session.
         sid = str(uuid.uuid4())
-        _remember_pending(
-            state,
+        await state.shared.put_pending(
             sid,
             {
                 "scenario": "A",
@@ -164,18 +196,7 @@ async def twilio_voice(request: Request, state: AppState = Depends(get_state)) -
                 "contact": form.get("From") or None,
             },
         )
-    ws_base = (
-        state.settings.twilio_webhook_base_url.rstrip("/").replace("https://", "wss://").replace("http://", "ws://")
-    )
-    token = stream_token(state.settings.twilio_auth_token, sid)
-    twiml = (
-        "<?xml version='1.0' encoding='UTF-8'?><Response><Connect>"
-        f"<Stream url={quoteattr(ws_base + '/telephony/twilio/media')}>"
-        f"<Parameter name='session_id' value={quoteattr(sid)}/>"
-        f"<Parameter name='token' value={quoteattr(token)}/>"
-        "</Stream></Connect></Response>"
-    )
-    return Response(twiml, media_type="application/xml")
+    return Response(_stream_twiml(state, sid), media_type="application/xml")
 
 
 @router.post("/telephony/twilio/status", dependencies=[Depends(require_telephony)])
@@ -188,14 +209,47 @@ async def twilio_status(request: Request, state: AppState = Depends(get_state)) 
     if not first:
         return {"status": "duplicate_ignored"}
     metrics.inc("call_status", {"status": status})
+    if status in TERMINAL_STATUSES and call_sid:
+        # Billed call length, reported once by Twilio when the call ends.
+        with contextlib.suppress(ValueError):
+            secs = float(form.get("CallDuration") or 0)
+            await state.repo.merge_usage(values={"telephony_seconds": secs}, call_id=call_sid)
+    msg = {"type": "call_status", "call_id": call_sid, "status": status, "duration": form.get("CallDuration")}
+    if not await apply_call_status(state, msg):
+        # The live session runs on another replica: forward to its owner.
+        owner = await state.shared.owner_of(f"call:{call_sid}")
+        if owner and owner != state.instance_id:
+            await state.shared.send_control(owner, msg)
+    return {"status": "ok"}
+
+
+async def apply_call_status(state: AppState, msg: dict[str, Any]) -> bool:
+    found = False
     for sess in list(state.sessions.values()):
-        if sess.call_id == call_sid:
-            sess.c.audit.record(
-                AuditType.CALL_STATUS, sess.c.turn_index, status=status, duration=form.get("CallDuration")
-            )
+        if sess.call_id == msg.get("call_id"):
+            found = True
+            status = str(msg.get("status"))
+            sess.c.audit.record(AuditType.CALL_STATUS, sess.c.turn_index, status=status, duration=msg.get("duration"))
             if status in TERMINAL_STATUSES:
                 await sess.end(f"call_{status}")
-    return {"status": "ok"}
+    return found
+
+
+async def handle_control(state: AppState, msg: dict[str, Any]) -> None:
+    """Control messages from other replicas (shared.py pub/sub)."""
+    if msg.get("type") == "call_status":
+        await apply_call_status(state, msg)
+    elif msg.get("type") == "superseded":
+        # The call's media stream reconnected to another replica, which now owns the call.
+        with contextlib.suppress(ValueError):
+            sess = state.sessions.get(uuid.UUID(str(msg.get("session_id"))))
+            if sess is not None and not sess.lifecycle.terminal:
+                sess.checkpoint_sink = None  # never overwrite the new owner's checkpoint
+                sess.detached = True
+                inner = getattr(sess.d.recorder, "inner", None)  # MetricsRecorder -> DbRecorder
+                if inner is not None:
+                    inner.detached = True  # the new owner writes the session row now
+                await sess.end("superseded")
 
 
 class TwilioTransport:
@@ -248,16 +302,32 @@ async def twilio_media(ws: WebSocket) -> None:
                 sid = str(params.get("session_id", ""))
                 expected = stream_token(state.settings.twilio_auth_token, sid)
                 # Verify before consuming the pending entry, so a forged attempt cannot burn it.
-                if sid not in state.pending_calls or not hmac.compare_digest(expected, str(params.get("token", ""))):
+                if not sid or not hmac.compare_digest(expected, str(params.get("token", ""))):
                     metrics.inc("media_stream_auth_failures")
                     await ws.close(code=1008)
                     return
                 if state.draining or len(state.sessions) + state.opening >= state.settings.max_concurrent_sessions:
                     await ws.close(code=1013)  # entry kept: Twilio may retry the stream
                     return
-                ctx = state.pending_calls.pop(sid)
                 transport.stream_sid = start.get("streamSid", "")
-                call_sid = start.get("callSid") or ctx.get("call_id")
+                call_sid = str(start.get("callSid") or "")
+                cp = None
+                ctx = await state.shared.pop_pending(sid)
+                if ctx is None:
+                    # No fresh call waiting: this may be the same call reconnecting (resume).
+                    cp = await _resumable_checkpoint(state, sid, call_sid)
+                    if cp is None:
+                        metrics.inc("media_stream_auth_failures")
+                        await ws.close(code=1008)
+                        return
+                    ctx = cp["call"]
+                call_sid = call_sid or ctx.get("call_id") or ""
+                call_ctx = {
+                    "scenario": ctx["scenario"],
+                    "language": ctx["language"],
+                    "call_id": call_sid,
+                    "contact": ctx.get("contact"),
+                }
                 sess, rec = await open_session(
                     state,
                     scenario_key=ctx["scenario"],
@@ -268,16 +338,36 @@ async def twilio_media(ws: WebSocket) -> None:
                     call_id=call_sid,
                     session_id=uuid.UUID(sid),
                     contact=ctx.get("contact"),
+                    restore=cp,
                 )
-                for d in ctx.get("decisions", []):
-                    sess.c.audit.record(AuditType.POLICY_DECISION, 0, **d)
-                await sess.start()
+                for key in (sid, f"call:{call_sid}"):
+                    prev = await state.shared.claim_owner(key, state.instance_id)
+                    if prev and key == sid:
+                        await state.shared.send_control(prev, {"type": "superseded", "session_id": sid})
+                owner_refreshed = time.monotonic()
+                if state.settings.call_resume_enabled:
+
+                    async def sink(data: dict[str, Any], _sid: str = sid, _call: dict[str, Any] = call_ctx) -> None:
+                        await state.shared.save_checkpoint(_sid, {**data, "call": _call})
+
+                    sess.checkpoint_sink = sink
+                if cp is not None:
+                    await state.repo.update_session_status(uuid.UUID(sid), ended_at=None)
+                    log.info("call_resumed", extra={"session_id": sid, "resume_count": sess.resume_count})
+                else:
+                    for d in ctx.get("decisions", []):
+                        sess.c.audit.record(AuditType.POLICY_DECISION, 0, **d)
+                await sess.start(resumed=cp is not None)
             elif ev == "media" and sess is not None:
                 payload = msg.get("media", {}).get("payload", "")
                 with contextlib.suppress(ValueError):
                     await sess.on_audio(upsample_8k_to_16k(ulaw_to_pcm16(base64.b64decode(payload))))
                 if sess.lifecycle.terminal:
                     break
+                if time.monotonic() - owner_refreshed > OWNER_REFRESH_S:
+                    owner_refreshed = time.monotonic()
+                    await state.shared.refresh_owner(str(sess.c.state.session_id), state.instance_id)
+                    await state.shared.refresh_owner(f"call:{sess.call_id}", state.instance_id)
             elif ev == "stop":
                 reason = "caller_hangup"
                 break
@@ -290,8 +380,36 @@ async def twilio_media(ws: WebSocket) -> None:
         if sess is not None and rec is not None:
             if sess.lifecycle.terminal:
                 reason = sess.c.state.ended_reason or reason
-            await asyncio.shield(close_session(state, sess, rec, reason))
-            tel = state.providers.telephony
-            if sess.call_id and tel.live and reason not in ("caller_hangup", "transferred_to_human"):
-                with contextlib.suppress(Exception):
-                    await tel.hangup(sess.call_id)
+            # One shielded task: if this handler is cancelled while closing, the call is still
+            # finished (hang-up or resume hand-off) instead of being skipped.
+            await asyncio.shield(_close_and_finish(state, sess, rec, reason))
+        # Close our side explicitly: Twilio only moves on to <Redirect> (resume) once the
+        # stream is closed, and a hand-off must not wait for the caller to notice.
+        with contextlib.suppress(Exception):
+            await ws.close()
+
+
+async def _close_and_finish(state: AppState, sess: Any, rec: Any, reason: str) -> None:
+    try:
+        await close_session(state, sess, rec, reason)
+    finally:
+        await _finish_call(state, sess, reason)
+
+
+async def _finish_call(state: AppState, sess: Any, reason: str) -> None:
+    sid = str(sess.c.state.session_id)
+    resumable = state.settings.call_resume_enabled and reason in RESUMABLE_REASONS
+    with contextlib.suppress(Exception):
+        await state.shared.release_owner(sid, state.instance_id)
+        await state.shared.release_owner(f"call:{sess.call_id}", state.instance_id)
+    if resumable:
+        # Keep the checkpoint and the phone call: Twilio follows <Redirect> and the call
+        # continues on whichever replica answers (see twilio_voice, resume=1).
+        metrics.inc("call_resumable_end", {"reason": reason})
+        return
+    with contextlib.suppress(Exception):
+        await state.shared.delete_checkpoint(sid)
+    tel = state.providers.telephony
+    if sess.call_id and tel.live and reason not in ("caller_hangup", "transferred_to_human"):
+        with contextlib.suppress(Exception):
+            await tel.hangup(sess.call_id)

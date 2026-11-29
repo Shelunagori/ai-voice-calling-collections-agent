@@ -37,7 +37,7 @@ def test_telephony_routes_absent_when_disabled(tmp_path):
             assert r.status_code == 404
         r = c.post("/telephony/twilio/status", data={"CallSid": "CA", "CallStatus": "completed"})
         assert r.status_code == 404
-        assert not app.state.app_state.pending_calls
+        assert not app.state.app_state.shared.pending
 
 
 def test_pending_calls_bounded_and_token_checked_before_pop(tmp_path):
@@ -57,7 +57,7 @@ def test_pending_calls_bounded_and_token_checked_before_pop(tmp_path):
             form = {"CallSid": f"X{i}"}
             sig = compute_twilio_signature("tw-test-token", TW_BASE + "/telephony/twilio/voice", form)
             c.post("/telephony/twilio/voice", data=form, headers={"x-twilio-signature": sig})
-        assert len(app.state.app_state.pending_calls) <= 100
+        assert len(app.state.app_state.shared.pending) <= 100
         form = {"CallSid": "CAgood"}
         sig = compute_twilio_signature("tw-test-token", TW_BASE + "/telephony/twilio/voice", form)
         twiml = c.post("/telephony/twilio/voice", data=form, headers={"x-twilio-signature": sig}).text
@@ -66,7 +66,7 @@ def test_pending_calls_bounded_and_token_checked_before_pop(tmp_path):
             ws.send_text(json.dumps({"event": "start", "start": {"streamSid": "M", "customParameters":
                                      {"session_id": sid, "token": "bad"}}}))  # fmt: skip
             time.sleep(0.2)
-        assert sid in app.state.app_state.pending_calls
+        assert sid in app.state.app_state.shared.pending
 
 
 # ---------------------------------------------------------------- 2. yes to a non-read-back question

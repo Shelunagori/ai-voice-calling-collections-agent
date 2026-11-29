@@ -83,7 +83,7 @@ async def browser_session(ws: WebSocket) -> None:
     if state.draining or len(state.sessions) + state.opening >= s.max_concurrent_sessions:
         await ws.close(code=1013, reason="busy, try again shortly")
         return
-    if not state.limiter.allow("session", _client_ip(ws), s.rate_limit_sessions_per_minute, 60):
+    if not await state.shared.allow("session", _client_ip(ws), s.rate_limit_sessions_per_minute, 60):
         metrics.inc("rate_limited", {"bucket": "session"})
         await ws.close(code=1008, reason="rate limited")
         return

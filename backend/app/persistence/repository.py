@@ -247,6 +247,36 @@ class Repository:
         async with self.engine.begin() as conn:
             await conn.execute(t.voice_sessions.update().where(t.voice_sessions.c.id == session_id).values(**values))
 
+    async def merge_usage(
+        self, session_id: uuid.UUID | None = None, values: dict[str, Any] | None = None, *, call_id: str | None = None
+    ) -> int:
+        """Merge `values` into voice_sessions.usage, by session id or by telephony call id.
+        Telephony seconds arrive from Twilio after the media stream closed, so the two writers
+        (session end, status callback) can come in either order: each merges, neither overwrites.
+        A resumed call keeps its session id, so it still has a single row."""
+        if not values:
+            return 0
+        col = t.voice_sessions.c
+        cond = col.id == session_id if session_id is not None else col.call_id == call_id
+        async with self.engine.begin() as conn:
+            rows = (await conn.execute(sa.select(col.id, col.usage).where(cond))).all()
+            for rid, cur in rows:
+                await conn.execute(
+                    t.voice_sessions.update().where(col.id == rid).values(usage={**(cur or {}), **values})
+                )
+        return len(rows)
+
+    async def usage_rows(self, limit: int = 200) -> list[dict[str, Any]]:
+        col = t.voice_sessions.c
+        q = (
+            sa.select(col.id, col.channel, col.call_status, col.promise_status, col.ended_reason, col.usage)
+            .where(col.usage.is_not(None))
+            .order_by(col.started_at.desc())
+            .limit(min(limit, 1000))
+        )
+        async with self.engine.connect() as conn:
+            return [dict(r) for r in (await conn.execute(q)).mappings().all()]
+
     async def list_sessions(self, limit: int = 20) -> list[dict[str, Any]]:
         cols = [
             t.voice_sessions.c.id,
@@ -324,6 +354,13 @@ class Repository:
                     created_at=at,
                 )
             )
+
+    async def turn_count(self, session_id: uuid.UUID) -> int:
+        """Next free turn number (seq is shared by caller and agent turns)."""
+        col = t.conversation_turns.c
+        async with self.engine.connect() as conn:
+            top = (await conn.execute(sa.select(sa.func.max(col.seq)).where(col.session_id == session_id))).scalar()
+        return 0 if top is None else int(top) + 1
 
     async def insert_audit(self, payload: dict[str, Any]) -> None:
         sid = _uuid(payload["session_id"])
@@ -515,11 +552,16 @@ class DbRecorder:
         self._q: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue(maxsize=5000)
         self._task: asyncio.Task[None] | None = None
         self.failures = 0
+        # Set when another replica took over this call: its session row is written by the
+        # new owner, so this recorder stops writing session-level status (audit still goes in).
+        self.detached = False
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._run())
 
     async def record(self, kind: str, payload: dict[str, Any]) -> None:
+        if self.detached and kind in {"state", "lifecycle", "session.ended"}:
+            return
         if kind in {"audit", "turn.caller", "turn.agent", "state", "latency", "session.ended", "lifecycle"}:
             try:
                 self._q.put_nowait((kind, payload))
@@ -586,4 +628,10 @@ class DbRecorder:
         elif kind == "latency":
             await self.repo.insert_latency(sid, p, now)
         elif kind == "session.ended":
-            await self.repo.update_session_status(sid, summary=p.get("summary"), ended_at=now)
+            summary = p.get("summary") or {}
+            usage = dict(summary.get("usage") or {})
+            for k in ("telephony_seconds", "answered_by"):  # reported by Twilio, not by the session
+                if not usage.get(k):
+                    usage.pop(k, None)
+            await self.repo.merge_usage(sid, usage)
+            await self.repo.update_session_status(sid, summary=summary, ended_at=now)

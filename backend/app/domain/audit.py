@@ -15,6 +15,7 @@ class AuditType(StrEnum):
     CALL_STARTED = "call.started"
     CALL_STATUS = "call.status"
     CALL_DISCONNECTED = "call.disconnected"
+    CALL_RESUMED = "call.resumed"
     SESSION_ENDED = "session.ended"
     IDENTITY_CHALLENGE = "identity.challenge"
     IDENTITY_NAME_CONFIRMED = "identity.name_confirmed"

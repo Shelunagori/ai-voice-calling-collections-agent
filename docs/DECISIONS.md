@@ -21,8 +21,9 @@ played. Otherwise barge-in ("yes" over an unfinished question) could create cons
 **D5 — Energy VAD with minimum-statistics floor.** Dependency-free, deterministic, adequate for a demo.
 Production: model VAD (e.g. Silero) plus provider endpointing, tuned on labelled audio.
 
-**D6 — Single replica.** Sessions are in-process and bound to their WebSocket; rate limiting is in-process.
-Scaling out needs sticky routing plus shared state (Redis) — documented, not built.
+**D6 — Single replica by default; Redis for more (superseded in part by D20).** A live session is bound to
+its WebSocket and process. Without `REDIS_URL` everything else (pending calls, rate limits) is in-process
+too, so the default deployment stays one replica. With `REDIS_URL` see D20.
 
 **D7 — SQLite for zero-setup local runs, PostgreSQL in production.** Portable column types; one Alembic
 migration verified against both (`alembic check` in tests and CI).
@@ -90,3 +91,27 @@ rights safety net, out-of-phase dropping and DOB non-padding are unchanged.
 rows, trained and served on the exact production prompt (`app/training/format.py`), benchmarked on a frozen
 held-out set with caller-rights recall as a hard gate. Served through Cloudflare BYO-LoRA behind
 `CLOUDFLARE_AI_LORA`; the 70B JSON-mode path stays the default because the LoRA beta path measured 4.1 s p50.
+
+**D20 — Shared state in Redis, routing at the application level.** Pending call contexts, rate-limit
+windows, call checkpoints and a session-owner registry live behind one `SharedStore` interface
+(`app/shared.py`): `MemoryStore` without `REDIS_URL`, `RedisStore` with it. No load-balancer stickiness is
+needed: a media stream is one long-lived WebSocket, so it is pinned to the replica that accepted it. The
+only cross-replica traffic is control messages: a Twilio status callback that reaches a replica without the
+session is forwarded to the owner over Redis pub/sub. Pending contexts are consumed with `GETDEL`, so a
+stream is accepted by exactly one replica. Rate limits are a sorted-set sliding window shared by all
+replicas.
+
+**D21 — Call resume on the same CallSid.** After each turn the session writes a checkpoint (collection
+state, turn number, who spoke each turn, usage; no transcript text) to the shared store. The TwiML ends
+with `<Redirect>` back to `/voice?resume=1`, which Twilio follows when the stream closes without a hang-up:
+dropped WebSocket, crashed replica, or a redeploy that hands the call off (`server_handoff`). Any replica
+can then continue the call. Rules: only the same CallSid can resume a checkpoint; at most
+`MAX_CALL_RESUMES` per call; identity stays verified (same live call), but a read-back must be played again
+before a "yes" can confirm a promise (D4); turn numbers continue from the database so rows never collide;
+the replica that loses the call is told over pub/sub and stops writing the session row. Without Redis a
+resume works only within the same process (dropped stream); a restart still ends the call.
+
+**D22 — Usage is metered, cost is configured.** Each session wraps the shared providers with counters
+(`app/voice/usage.py`): STT audio seconds, TTS characters, LLM requests; Twilio's `CallDuration` is merged
+in from the final status callback. Prices come from `COST_*` settings. A component that was used but has
+no rate makes the total "unknown" instead of a too-low number.

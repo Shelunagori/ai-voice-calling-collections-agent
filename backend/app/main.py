@@ -8,6 +8,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -22,16 +23,40 @@ from .persistence.db import check_persistence, init_schema, make_engine, verify_
 from .persistence.repository import Repository
 from .providers.factory import build_providers
 from .runtime import Providers
+from .shared import SharedStore, build_store
 from .state import AppState
 
 log = logging.getLogger(__name__)
 MAX_BODY_BYTES = 64 * 1024
 
 
+async def _shutdown_session(state: AppState, sess: Any) -> None:
+    """A phone call on a shared store is handed off instead of hung up: its checkpoint is
+    written, the media stream closes, and Twilio's <Redirect> continues the same call on a
+    replica that is still running. Without a shared store the call ends as before."""
+    from .domain.models import Channel
+
+    handoff = (
+        state.shared.shared
+        and state.settings.call_resume_enabled
+        and sess.c.state.channel == Channel.PHONE
+        and not sess.c.state.ended
+        and sess.checkpoint_sink is not None
+    )
+    if handoff:
+        await sess.flush_checkpoint()
+        await sess.end("server_handoff")
+    else:
+        await sess.end("server_shutdown")
+
+
 def create_app(
-    settings: Settings | None = None, providers: Providers | None = None, policy_clock: Clock | None = None
+    settings: Settings | None = None,
+    providers: Providers | None = None,
+    policy_clock: Clock | None = None,
+    shared_store: SharedStore | None = None,
 ) -> FastAPI:
-    """`providers` / `policy_clock` are injection points for tests."""
+    """`providers` / `policy_clock` / `shared_store` are injection points for tests."""
     s = settings or get_settings()
 
     @asynccontextmanager
@@ -46,7 +71,9 @@ def create_app(
         if s.seed_demo_data:
             await repo.seed_demo_data()
         provs = providers or build_providers(s)
+        shared = shared_store or build_store(s.redis_url)
         state = AppState(
+            shared=shared,
             settings=s,
             repo=repo,
             providers=provs,
@@ -55,6 +82,7 @@ def create_app(
             policy_clock=policy_clock or SystemClock(),
         )
         app.state.app_state = state
+        await shared.start_control(state.instance_id, lambda msg: telephony.handle_control(state, msg))
         purge = asyncio.create_task(_retention_loop(repo))
         log.info(
             "startup",
@@ -65,6 +93,8 @@ def create_app(
                 "db_durable": s.database_durable,
                 "db_revision": db_revision,
                 "env": s.app_env,
+                "shared_store": shared.kind,
+                "instance_id": state.instance_id,
             },
         )
         try:
@@ -77,7 +107,7 @@ def create_app(
                 await purge
             for sess in list(state.sessions.values()):
                 with contextlib.suppress(Exception):
-                    await asyncio.wait_for(sess.end("server_shutdown"), 5)
+                    await asyncio.wait_for(_shutdown_session(state, sess), 5)
             # Let transport handlers flush their recorders before the engine goes away.
             for _ in range(100):
                 if not state.sessions and not state.closing:
@@ -88,6 +118,7 @@ def create_app(
                 if closer:
                     with contextlib.suppress(Exception):
                         await closer()
+            await shared.close()
             await engine.dispose()
 
     app = FastAPI(title="AI Voice Collections Agent (portfolio POC)", version=__version__, lifespan=lifespan)

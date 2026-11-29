@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import time
 import uuid
-from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -12,27 +11,10 @@ from .config import Settings
 from .domain.clock import Clock, SystemClock
 from .persistence.repository import Repository
 from .runtime import Providers
+from .shared import MemoryStore, SharedStore
 
 if TYPE_CHECKING:
     from .voice.session import VoiceSession
-
-
-class RateLimiter:
-    """Sliding-window limiter keyed by (bucket, client). In-process: fine for a single
-    replica demo; a multi-replica deployment would move this to Redis."""
-
-    def __init__(self) -> None:
-        self._hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
-
-    def allow(self, bucket: str, key: str, limit: int, window_s: float, now: float | None = None) -> bool:
-        now = time.monotonic() if now is None else now
-        q = self._hits[(bucket, key)]
-        while q and now - q[0] > window_s:
-            q.popleft()
-        if len(q) >= limit:
-            return False
-        q.append(now)
-        return True
 
 
 @dataclass
@@ -44,8 +26,9 @@ class AppState:
     db_revision: str | None = None
     started_at: float = field(default_factory=time.monotonic)
     sessions: dict[uuid.UUID, VoiceSession] = field(default_factory=dict)
-    pending_calls: dict[str, dict[str, Any]] = field(default_factory=dict)  # session_id -> outbound call context
-    limiter: RateLimiter = field(default_factory=RateLimiter)
+    # Pending call contexts, rate-limit windows, call checkpoints and session owners (shared.py).
+    shared: SharedStore = field(default_factory=MemoryStore)
+    instance_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     draining: bool = False
     policy_clock: Clock = field(default_factory=SystemClock)
     closing: set[Any] = field(default_factory=set)  # in-flight close_session tasks
