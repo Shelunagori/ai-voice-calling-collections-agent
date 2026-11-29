@@ -5,9 +5,9 @@ measured numbers. Motivation: appointment-setting and collections teams place a 
 outbound calls, and most are short (no answer, voicemail, quick refusal). At that volume, cost per
 call and calls per server matter more than any single conversation.
 
-**Status (2026-11-29):** step 1 (cost meter), step 3 (voicemail detection) and step 5 (Redis shared
-state, plus call resume) are built and tested, see DECISIONS.md D20–D23. Steps 2 and 4 are next. Nothing
-is measured on real calls yet.
+**Status (2026-11-29):** all five steps are built and tested (DECISIONS.md D20–D25). The load test
+(step 4) moved one process from ~200 to ~300 concurrent calls with mock providers, see
+`backend/loadtest/RESULTS.md`. Nothing is measured on real calls yet.
 
 Order: **1 cost meter → 2 TTS audio cache → 3 voicemail detection → 4 load test → 5 multi-replica
 (optional)**. Each step ends with a before/after number.

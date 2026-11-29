@@ -117,6 +117,11 @@ const ROWS: [string, string, string][] = [
     "Twilio async AMD (DetectMessageEnd). On a machine the agent stops and leaves a fixed message without name, creditor or debt, or hangs up (VOICEMAIL_ACTION). Contract-tested; not yet run on a live call.",
   ],
   [
+    "TTS audio cache",
+    "Implemented",
+    "Sentences built only from fixed templates (no name, amount or date) are synthesised once and replayed in 100 ms chunks; barge-in unchanged. The greeting is rendered privately while the phone rings. Optional disk copy survives restarts.",
+  ],
+  [
     "Per-call usage & cost",
     "Implemented",
     "STT seconds, TTS characters, LLM requests and Twilio call time metered per call; cost = usage × configured prices, unknown when a price is missing. See /usage.",
@@ -202,6 +207,14 @@ function RuntimeScaling() {
       tel?.active
         ? "Twilio async AMD: the agent speaks at once; on a machine it stops and leaves a message with no name, creditor or debt."
         : "Applies to live Twilio calls; telephony is not active on this backend.",
+    ],
+    [
+      "TTS audio cache",
+      sc.tts_cache ? `On · ${sc.tts_cache.shared_entries} sentences` : "Off",
+      sc.tts_cache ? "ok" : "mock",
+      sc.tts_cache
+        ? `${sc.tts_cache.hits} hits / ${sc.tts_cache.misses} misses since start · ${(sc.tts_cache.shared_bytes / 1048576).toFixed(1)} MB. Fixed sentences only; greetings are per call.`
+        : "Every sentence is synthesised live. Set TTS_CACHE_ENABLED=true.",
     ],
     ["Cost prices", sc.cost_rates_configured ? "Configured" : "Not set", sc.cost_rates_configured ? "ok" : "warn", sc.cost_rates_configured ? "Costs are estimated on /usage." : "Usage is metered; costs show as unknown."],
   ];

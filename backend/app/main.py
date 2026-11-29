@@ -64,7 +64,7 @@ def create_app(
         if s.app_env != "test":
             configure_logging(s.log_level)
         check_persistence(s)  # production/staging must not run on an ephemeral database
-        engine = make_engine(s.database_url)
+        engine = make_engine(s.database_url, s.db_pool_size, s.db_max_overflow)
         db_mode = await init_schema(engine, s.database_url, s.auto_migrate)
         db_revision = await verify_schema(engine, s, db_mode)
         repo = Repository(engine)
@@ -83,6 +83,12 @@ def create_app(
         )
         app.state.app_state = state
         await shared.start_control(state.instance_id, lambda msg: telephony.handle_control(state, msg))
+        prewarm = getattr(provs.tts, "prewarm", None)
+        if prewarm is not None and s.tts_cache_prewarm and provs.labels.get("tts", "mock") != "mock":
+            # Background: startup never waits on the TTS provider.
+            t = asyncio.create_task(prewarm(["en", "ja"]))
+            state.background.add(t)
+            t.add_done_callback(state.background.discard)
         purge = asyncio.create_task(_retention_loop(repo))
         log.info(
             "startup",
@@ -118,6 +124,8 @@ def create_app(
                 if closer:
                     with contextlib.suppress(Exception):
                         await closer()
+            for t in list(state.background):
+                t.cancel()
             await shared.close()
             await engine.dispose()
 

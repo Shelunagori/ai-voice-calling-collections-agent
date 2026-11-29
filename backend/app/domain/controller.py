@@ -91,6 +91,13 @@ class ConversationController:
         self.turn_index = 0
         self.last_agent_text = ""
 
+    @staticmethod
+    def greeting_text(debtor: DebtorProfile, lang: Language) -> str:
+        """The exact first utterance of a call, so it can be synthesised while the phone rings.
+        Must match `start()`: tests compare the two."""
+        name = debtor.display_name_ja if lang == Language.JA else debtor.full_name
+        return ResponsePlan(acts=[Act.GREETING], language=lang, slots={"org": ORG_NAME[lang], "name": name}).render()
+
     # ------------------------------------------------------------------ helpers
     @property
     def lang(self) -> Language:

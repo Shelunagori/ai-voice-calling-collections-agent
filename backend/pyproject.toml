@@ -16,6 +16,7 @@ dependencies = [
   "websockets>=13",
   "python-multipart>=0.0.9",
   "redis>=5.0",
+  "numpy>=2.1",
 ]
 
 [project.optional-dependencies]
@@ -60,6 +61,7 @@ known-third-party = ["alembic"]
 "tests/**" = ["S", "B011", "RUF059", "E402"]
 "app/evaluation/__main__.py" = ["ASYNC240"]
 "app/evaluation/audio_bench.py" = ["ASYNC240"]
+"loadtest/**" = ["S603", "S607"]  # local tooling: runs `ps` on the server pid it was given
 
 [tool.mypy]
 python_version = "3.12"

@@ -129,3 +129,23 @@ Known limits: the greeting (which says the person's name) plays before detection
 today for anyone who answers; a result that arrives before the media stream opened is recorded in usage but
 not applied to the session. Not yet run on a live call.
 
+**D24 — TTS audio cache only for text that cannot contain personal data.** Replies are templates, so many
+utterances repeat byte-for-byte across calls. `CachingTTS` (`app/providers/tts_cache.py`) wraps the TTS
+provider. A text is shared-cacheable only if it splits exactly into placeholder-free templates joined
+the way `ResponsePlan.render()` joins them, so no name, company, amount or date can end up in the shared
+cache; LLM-rephrased text is never cached. The greeting (name + company) is rendered while the phone rings
+into a private, in-memory entry with a short TTL, never written to disk. A miss is stored only after
+synthesis finished, so a barge-in never caches half a sentence; hits are replayed in 100 ms chunks so
+pacing and barge-in are unchanged. The key covers provider, model, voice, language and sample rate.
+Startup pre-warms every fixed sentence (skipped for mock TTS); `TTS_CACHE_DIR` keeps them across restarts.
+Usage records cached characters separately (`tts_chars_cached`), so the saving shows on `/usage`.
+
+**D25 — Capacity work driven by a load test, not guesses.** `backend/loadtest/` simulates Twilio callers
+against the real runtime with mock providers given our measured delays. It found two limits. First, per-sample
+Python audio conversion saturated one core between 200 and 300 calls; it is now vectorised with numpy
+(byte-identical output, proven by test), which adds numpy as a dependency. Second, one database
+transaction per event exhausted the connection pool and lost 289 audit writes; `DbRecorder` now
+writes batches in one transaction, skips status updates a later event overwrites, uses a savepoint for
+the promise insert, and retries a failed batch one event at a time. Result: about 300 calls per process
+with no change in latency and no lost writes. Not yet repeated with real providers or PostgreSQL.
+
