@@ -140,3 +140,12 @@ pacing and barge-in are unchanged. The key covers provider, model, voice, langua
 Startup pre-warms every fixed sentence (skipped for mock TTS); `TTS_CACHE_DIR` keeps them across restarts.
 Usage records cached characters separately (`tts_chars_cached`), so the saving shows on `/usage`.
 
+**D25 — Capacity work driven by a load test, not guesses.** `backend/loadtest/` simulates Twilio callers
+against the real runtime with mock providers given our measured delays. It found two limits. First, per-sample
+Python audio conversion saturated one core between 200 and 300 calls; it is now vectorised with numpy
+(byte-identical output, proven by test), which adds numpy as a dependency. Second, one database
+transaction per event exhausted the connection pool and lost 289 audit writes; `DbRecorder` now
+writes batches in one transaction, skips status updates a later event overwrites, uses a savepoint for
+the promise insert, and retries a failed batch one event at a time. Result: about 300 calls per process
+with no change in latency and no lost writes. Not yet repeated with real providers or PostgreSQL.
+

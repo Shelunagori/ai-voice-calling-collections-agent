@@ -1,13 +1,21 @@
-"""Small, dependency-free audio helpers (PCM16 mono).
+"""Small audio helpers (PCM16 mono).
 
 `audioop` is deprecated/removed in modern Python, so G.711 mu-law and the simple
 8k<->16k resampling needed for Twilio Media Streams are implemented here.
+
+The per-frame functions run for every 20 ms of every live call, so they are vectorised
+with numpy (a pure-Python per-sample loop cost ~0.3 % of a core per call and capped one
+process at ~250 concurrent calls in the load test). The maths is unchanged: same tables,
+same floor division and truncation, so the output is byte-identical to the old loops
+(tests/test_audio_vectorised.py).
 """
 
 from __future__ import annotations
 
 import math
 from array import array
+
+import numpy as np
 
 _BIAS = 0x84
 _CLIP = 32635
@@ -41,46 +49,54 @@ _ULAW_DECODE = [_ulaw_to_linear(i) for i in range(256)]
 _ULAW_ENCODE = bytes(_linear_to_ulaw(i - 32768) for i in range(65536))
 
 
+_DEC = np.array(_ULAW_DECODE, dtype=np.int16)
+_ENC = np.frombuffer(_ULAW_ENCODE, dtype=np.uint8)
+
+
+def _pcm(pcm: bytes) -> np.ndarray:
+    return np.frombuffer(pcm[: len(pcm) // 2 * 2], dtype="<i2")
+
+
 def scale_pcm16(pcm: bytes, gain: float) -> bytes:
     """Multiply PCM16 samples by `gain` (0..1): used to duck agent audio while noise is heard."""
-    a = array("h")
-    a.frombytes(pcm[: len(pcm) // 2 * 2])
-    return array("h", (int(x * gain) for x in a)).tobytes()
+    a = _pcm(pcm)
+    return np.trunc(a * float(gain)).astype("<i2").tobytes()
 
 
 def pcm16_to_ulaw(pcm: bytes) -> bytes:
-    a = array("h")
-    a.frombytes(pcm[: len(pcm) // 2 * 2])
-    return bytes(_ULAW_ENCODE[s + 32768] for s in a)
+    a = _pcm(pcm)
+    return _ENC[a.astype(np.int32) + 32768].tobytes()
 
 
 def ulaw_to_pcm16(data: bytes) -> bytes:
-    return array("h", (_ULAW_DECODE[b] for b in data)).tobytes()
+    return _DEC[np.frombuffer(data, dtype=np.uint8)].astype("<i2").tobytes()
 
 
 def upsample_8k_to_16k(pcm: bytes) -> bytes:
-    a = array("h")
-    a.frombytes(pcm[: len(pcm) // 2 * 2])
-    out = array("h")
-    for i, s in enumerate(a):
-        nxt = a[i + 1] if i + 1 < len(a) else s
-        out.append(s)
-        out.append((s + nxt) // 2)
+    """Linear interpolation: each sample, then the floor-average with the next one."""
+    a = _pcm(pcm).astype(np.int32)
+    if not len(a):
+        return b""
+    nxt = np.empty_like(a)
+    nxt[:-1] = a[1:]
+    nxt[-1] = a[-1]
+    out = np.empty(2 * len(a), dtype="<i2")
+    out[0::2] = a
+    out[1::2] = (a + nxt) // 2
     return out.tobytes()
 
 
 def downsample_16k_to_8k(pcm: bytes) -> bytes:
-    a = array("h")
-    a.frombytes(pcm[: len(pcm) // 2 * 2])
-    return array("h", ((a[i] + a[i + 1]) // 2 for i in range(0, len(a) - 1, 2))).tobytes()
+    a = _pcm(pcm).astype(np.int32)
+    n = len(a) // 2
+    return ((a[0 : 2 * n : 2] + a[1 : 2 * n : 2]) // 2).astype("<i2").tobytes()
 
 
 def rms_dbfs(pcm: bytes) -> float:
-    a = array("h")
-    a.frombytes(pcm[: len(pcm) // 2 * 2])
-    if not a:
+    a = _pcm(pcm).astype(np.int64)
+    if not len(a):
         return -120.0
-    ms = sum(s * s for s in a) / len(a)
+    ms = int(np.dot(a, a)) / len(a)  # exact integer sum of squares, as before
     if ms <= 0:
         return -120.0
     return 10 * math.log10(ms / (32768.0**2))
