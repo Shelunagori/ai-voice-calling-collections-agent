@@ -20,6 +20,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# training/serving/merge_lora_gguf.py (merge the LoRA adapter into a GGUF for Ollama)
+serving = ["gguf>=0.17", "safetensors>=0.4"]
 dev = [
   "pytest>=8",
   "pytest-asyncio>=0.23",
@@ -27,6 +29,8 @@ dev = [
   "mypy>=1.10",
   "pytest-timeout>=2.3",
   "fakeredis>=2.23",
+  "gguf>=0.17",
+  "safetensors>=0.4",
 ]
 
 [build-system]

@@ -4,6 +4,7 @@
     python -m app.evaluation.nlu_bench --provider cloudflare                # model from settings
     python -m app.evaluation.nlu_bench --provider cloudflare --model @cf/google/gemma-2b-it-lora --lora <id>
     python -m app.evaluation.nlu_bench --provider cloudflare --path runtime # full Understanding path (LLM + rules merge)
+    python -m app.evaluation.nlu_bench --provider ollama --model vca-nlu-q4 # self-hosted post-trained model
     ... --out report.json --md report.md
 
 Two paths:
@@ -275,12 +276,17 @@ def build_llm(provider: str, model: str | None, lora: str | None) -> LLMProvider
         from ..providers.mock import MockLLM
 
         return MockLLM()
+    if provider in ("ollama", "ollama-free"):
+        from ..providers.ollama_llm import OllamaLLM
+
+        # "ollama-free": same model without schema-constrained decoding (to measure its effect)
+        return OllamaLLM(s.ollama_base_url, model or s.ollama_model, json_schema=provider == "ollama")
     raise SystemExit(f"unknown provider {provider}")
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--provider", default="rules", choices=["rules", "mock", "cloudflare"])
+    ap.add_argument("--provider", default="rules", choices=["rules", "mock", "cloudflare", "ollama", "ollama-free"])
     ap.add_argument("--model", default=None, help="override the model id (cloudflare)")
     ap.add_argument("--lora", default=None, help="Cloudflare finetune id/name to apply (BYO LoRA)")
     ap.add_argument("--path", default="raw", choices=["raw", "runtime"])

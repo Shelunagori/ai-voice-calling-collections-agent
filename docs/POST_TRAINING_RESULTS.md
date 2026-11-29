@@ -88,3 +88,63 @@ python -m app.evaluation.nlu_bench --provider cloudflare --path raw        # 70B
 python -m app.evaluation.nlu_bench --provider cloudflare --lora <finetune> --path runtime
 # training: training/train_lora.ipynb (Colab T4) or training/train_lora.py train|eval|push
 ```
+
+## Self-hosted serving (2026-11-29)
+
+**Goal:** make the post-trained model usable live. On Cloudflare BYO-LoRA it answered in 4.1 s p50,
+far outside the 1.5 s turn budget.
+
+**How:**
+- Ollama (≥ 0.34) no longer loads LoRA adapters, and the original weights are gated on Hugging Face.
+  So `training/serving/merge_lora_gguf.py` merges the adapter straight into Ollama's public F16 Gemma GGUF.
+- The merge adds `(alpha/r)·B·A` to the 72 attention matrices and can quantise the result.
+- The backend's `OllamaLLM` sends the exact training prompt with `raw: true` (train == serve) and can
+  constrain decoding to the action schema.
+- All numbers: held-out n = 117, one request at a time, Apple M4 (Metal), model kept loaded.
+
+| Serving | Size | raw exact | raw rights recall | runtime exact | runtime rights recall | runtime p50 / p95 |
+|---|---|---|---|---|---|---|
+| Ollama F16 | 4.5 GB | 86.3% | 100% | 88.0% | 100% | 769 / 1,696 ms |
+| **Ollama Q8_0** | 2.7 GB | **86.3%** | **100%** | **88.0%** | **100%** | **734 / 1,285 ms** |
+| Ollama Q5_0 | 1.9 GB | 82.1% | 94.1% ✗ | 85.5% | 100% | 784 / 1,266 ms |
+| Ollama Q4_0 | 1.7 GB | 79.5% | 88.2% ✗ | 82.9% | 100% | 756 / 1,401 ms |
+| Cloudflare BYO-LoRA (before) | — | 85.5% | 94.1% ✗ | 92.3% | 100% | 4,066 ms p50 |
+| Llama-3.3-70B, Cloudflare (live today) | — | 88.0% | 100% | 92.3% | 100% | 940 ms p50 |
+
+**What the numbers say**
+
+- **Latency is fixed:** Q8_0 self-hosted is 5.5× faster than the same adapter on Cloudflare (734 ms vs
+  4,066 ms p50) and faster than the 70B model live today (940 ms). It also has no per-request price and
+  no daily quota.
+- **Accuracy is still below 70B on the production path:** 88.0% vs 92.3%. The 4.3 points are six held-out
+  cases, the same six on F16 and Q8:
+  - three split years ("November 19 92" read as a full date instead of month + year);
+  - "Incorrect." → WRONG_PERSON;
+  - a Japanese "え？" → DENY;
+  - one injection row with an extra DENY.
+  The same adapter scored them correctly under Hugging Face transformers (90.6% raw). The gap is
+  numerical drift between inference engines on borderline cases, not a broken merge: the merge maths
+  is unit-tested, and the other 111 cases agree.
+- **Safety held:** none of the six is a caller-rights phrase, and the rules safety net keeps runtime
+  caller-rights recall at 100% for every quantisation.
+- **A split-year misread cannot verify the wrong person.** Identity still requires an exact match with the
+  record; at worst the caller loses one attempt.
+- **Q8_0 is the best trade-off:** the same accuracy as F16 at 60% of the size and lower latency. Q5_0
+  and Q4_0 lose accuracy and raw caller-rights recall, so they are not used.
+- **Where the time goes:** decoding is memory-bandwidth-bound. About 30 output tokens take roughly 1 s at
+  F16 (21 tok/s) and about 0.6 s at Q8 (31 tok/s). Prompt prefill is 50–150 ms because Ollama reuses the
+  cached prefix.
+
+**Not measured yet**
+
+- A cloud host. These numbers are an M4 GPU. A CPU-only instance (for example a basic Render instance)
+  would be much slower, so production needs a GPU instance or Apple hardware.
+- Throughput under concurrent calls. Ollama serialises requests per model by default.
+
+**Next**
+
+- v3 training rows for the six drift cases (split years especially), re-measured on the Ollama path.
+- Then decide whether the self-hosted model can replace the 70B model live.
+
+Reports: `backend/training/reports/selfhost-*.json`.
+

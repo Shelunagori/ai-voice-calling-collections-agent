@@ -34,6 +34,13 @@ def build_providers(s: Settings) -> Providers:
                 s.cloudflare_account_id, s.cloudflare_api_token, s.cloudflare_ai_model, s.llm_max_retries
             )
             labels["llm"] = f"cloudflare:{s.cloudflare_ai_model}"
+    elif s.effective_llm_provider() == "ollama":
+        from .ollama_llm import OllamaLLM
+
+        llm = OllamaLLM(
+            s.ollama_base_url, s.ollama_model, json_schema=s.ollama_json_schema, max_retries=s.llm_max_retries
+        )
+        labels["llm"] = f"ollama:{s.ollama_model}"
     elif s.mock_llm_latency_ms > 0:
         # Load testing: keep the LLM code path (and its latency) with a rule-backed mock.
         llm = MockLLM(latency_s=s.mock_llm_latency_ms / 1000)

@@ -1,0 +1,9 @@
+# Post-trained NLU interpreter: Gemma-2B-it with our LoRA v2 merged in (merge_lora_gguf.py).
+# Build: see training/serving/README.md. Q8_0 is the measured best trade-off (same accuracy as
+# F16, lowest latency); Q5_0 / Q4_0 lose accuracy and raw caller-rights recall.
+# The backend sends the exact training prompt with raw=true, so no chat template is applied.
+FROM ./vca-nlu-q8_0.gguf
+PARAMETER temperature 0
+PARAMETER num_ctx 2048
+PARAMETER num_predict 160
+PARAMETER stop "<end_of_turn>"
