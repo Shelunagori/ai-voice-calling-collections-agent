@@ -39,6 +39,9 @@ const REASON: Record<string, string> = {
   completed_with_promise: "Completed with promise",
   caller_ended: "Caller ended",
   caller_hangup: "Caller hung up",
+  server_handoff: "Handed to another server (call resumes)",
+  media_stream_disconnected: "Media stream dropped",
+  superseded: "Moved to another server",
 };
 
 const pick = (map: Record<string, L>, v: unknown): L => map[String(v)] ?? [humanize(String(v ?? "—")), "plain"];

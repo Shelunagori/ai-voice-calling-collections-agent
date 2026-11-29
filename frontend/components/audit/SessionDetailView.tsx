@@ -2,7 +2,7 @@
 
 // Reviewer-facing audit view for one session (browser and phone share this layout). Readable labels up front, raw
 // audited values kept in the key/value panels and the JSON export. DOB values are masked on screen.
-import { useMemo, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { familyOf, fmtDuration, identityLabel, languageLabel, promiseLabel, reasonLabel, endLabel, type Family } from "@/components/sessions/labels";
 import s from "@/components/sessions/sessions.module.css";
 import { Chip, type ChipTone } from "@/components/ui/Chip";
@@ -23,6 +23,7 @@ import {
 } from "@/lib/audit-summary";
 import { humanize, ms, shortTime, yen } from "@/lib/format";
 import type { SessionDetail } from "@/lib/session-detail";
+import { asUsage, callRecovery, fmtCost, usageLines } from "@/lib/usage";
 
 const str = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : String(v));
 const money = (v: unknown) => (typeof v === "number" ? yen(v) : "—");
@@ -75,6 +76,10 @@ export function SessionDetailView({ id, d, operator, onRefresh }: { id: string; 
   const voice = voiceRuntime(d.audit);
   const lat = latencySummary(d.latency);
   const coll = collectionState(d);
+  const usage = asUsage(sess.usage);
+  const cost = d.cost_estimate ?? null;
+  const recovery = callRecovery(d.audit);
+  const resumes = recovery.filter((r) => r.kind === "resumed").length;
   const providers = (sess.providers ?? {}) as Record<string, string>;
   const [family, setFamily] = useState<Family | "all">("all");
 
@@ -116,6 +121,11 @@ export function SessionDetailView({ id, d, operator, onRefresh }: { id: string; 
           <Chip tone={prTone} title={str(sess.promise_status)}>
             {prText}
           </Chip>
+          {resumes > 0 && (
+            <Chip tone="info" dot data-testid="resumed-pill" title="The call's media stream was restored on the same phone call">
+              resumed ×{resumes}
+            </Chip>
+          )}
           {operator && (
             <Chip tone="ok" dot>
               operator view
@@ -354,6 +364,60 @@ export function SessionDetailView({ id, d, operator, onRefresh }: { id: string; 
             <dt>Call status</dt>
             <dd>{end.callStatus || "—"}</dd>
           </dl>
+        </Panel>
+
+        <Panel title="Usage & cost" note={cost?.total === null ? "Some rates not configured: total unknown" : "Metered per call"}>
+          {!usage ? (
+            <p className={s.muted}>Not metered (sessions before this build).</p>
+          ) : (
+            <>
+              <dl className={s.kv} data-testid="usage-panel">
+                {usageLines(usage, cost).map((l) => (
+                  <Fragment key={l.key}>
+                    <dt>{l.label}</dt>
+                    <dd>
+                      {l.value}
+                      {l.cost !== null && <span className={s.costCell}> · {l.cost}</span>}
+                    </dd>
+                  </Fragment>
+                ))}
+              </dl>
+              {cost && (
+                <div className={s.costTotal} data-known={cost.total !== null}>
+                  <span>Estimated cost of this call</span>
+                  <b data-testid="cost-total">{fmtCost(cost.total, cost.currency)}</b>
+                </div>
+              )}
+              {cost?.total === null && (
+                <p className={s.note}>
+                  A component that was used has no price set (COST_* settings on the backend). The total is shown as unknown instead of a number that would be too low.
+                </p>
+              )}
+            </>
+          )}
+        </Panel>
+
+        <Panel title="Call recovery" note={phone ? `${resumes} resume(s)` : "Phone calls only"}>
+          {recovery.length === 0 ? (
+            <p className={s.muted}>{phone ? "No drop or hand-off on this call." : "Browser sessions are not resumed."}</p>
+          ) : (
+            <ol className={s.steps} data-testid="recovery-steps">
+              {recovery.map((r) => (
+                <li key={r.id} data-tone={r.kind === "resumed" ? "ok" : "warn"}>
+                  <Chip tone={r.kind === "resumed" ? "ok" : "warn"}>{r.label}</Chip>
+                  <span className={s.stepMeta}>
+                    turn {str(r.turn)} · {shortTime(r.at)}
+                  </span>
+                  <span className={s.stepDetail}>{r.detail}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+          {phone && (
+            <p className={s.note}>
+              The same phone call (same Twilio CallSid) continues on a new media stream. Identity stays verified; a payment read-back is played again before a yes counts.
+            </p>
+          )}
         </Panel>
 
         <Panel title={`Policy decisions (${policy.length})`} wide note="Simulated demo policy — not legal requirements">

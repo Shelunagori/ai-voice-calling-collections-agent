@@ -14,6 +14,7 @@ const LINKS = [
   { href: "/evaluation", label: "Evaluation" },
   { href: "/model-training", label: "Model training" },
   { href: "/sessions", label: "Sessions & audit" },
+  { href: "/usage", label: "Usage & cost" },
   { href: "/telephony", label: "Telephony" },
 ];
 

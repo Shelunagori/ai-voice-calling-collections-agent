@@ -66,6 +66,15 @@ export type Capabilities = {
   policy: Record<string, string | number>;
   transcript_retention_days: number;
   raw_audio_persisted: boolean;
+  /** Absent on backends older than the shared-store build. */
+  scaling?: {
+    shared_store: "memory" | "redis" | string;
+    multi_replica_ready: boolean;
+    call_resume_enabled: boolean;
+    resume_survives_restart: boolean;
+    max_call_resumes: number;
+    cost_rates_configured: boolean;
+  };
 };
 
 export type Scenario = {
