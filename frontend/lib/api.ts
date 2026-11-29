@@ -60,6 +60,8 @@ export type Capabilities = {
     allowed_numbers_configured: number;
     allow_any_number?: boolean;
     transfer_number_configured: boolean;
+    answering_machine_detection?: boolean;
+    voicemail_action?: "leave_message" | "hang_up" | string;
   };
   languages: string[];
   latency_budget_ms: number;

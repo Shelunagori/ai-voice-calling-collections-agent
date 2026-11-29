@@ -142,3 +142,34 @@ describe("/usage page", () => {
     expect(screen.queryByTestId("rates-warning")).toBeNull();
   });
 });
+
+describe("voicemail display", () => {
+  beforeEach(() => vi.resetModules());
+
+  it("labels answering-machine results", async () => {
+    const { answeredByLabel } = await import("../lib/usage");
+    expect(answeredByLabel("machine_end_beep")).toEqual({ text: "Answering machine (after beep)", machine: true });
+    expect(answeredByLabel("human")?.machine).toBe(false);
+    expect(answeredByLabel(null)).toBeNull();
+  });
+
+  it("session ended on a voicemail shows the machine chip and outcome", async () => {
+    const d = phoneDetail();
+    d.session.ended_reason = "voicemail_left";
+    d.session.call_status = "COMPLETED";
+    d.session.usage = { tts_chars: 180, tts_requests: 2, answered_by: "machine_end_beep" };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => json(200, { ok: true, operator: true, detail: d })),
+    );
+    currentId = PHONE_ID;
+    const { default: Page } = await import("../app/sessions/page");
+    await act(async () => {
+      render(<Page />);
+    });
+    await waitFor(() => expect(screen.getByTestId("session-detail")).toBeTruthy());
+    expect(screen.getByTestId("machine-pill").textContent).toContain("Answering machine (after beep)");
+    expect(screen.getByTestId("answered-by").textContent).toBe("Answering machine (after beep)");
+    expect(screen.getAllByText("Voicemail").length).toBeGreaterThan(0);
+  });
+});

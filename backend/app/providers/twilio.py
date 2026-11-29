@@ -32,6 +32,7 @@ class TwilioTelephony:
         from_number: str,
         webhook_base_url: str,
         client: httpx.AsyncClient | None = None,
+        machine_detection: bool = False,
     ) -> None:
         if not (account_sid and auth_token and from_number and webhook_base_url):
             raise ValueError("Twilio configuration incomplete")
@@ -39,6 +40,7 @@ class TwilioTelephony:
         self._token = auth_token
         self.from_number = from_number
         self.base = webhook_base_url.rstrip("/")
+        self.machine_detection = machine_detection
         self._api = API.format(sid=account_sid)
         self._client = client or httpx.AsyncClient(
             timeout=httpx.Timeout(10.0, connect=3.0), auth=(account_sid, auth_token)
@@ -72,6 +74,16 @@ class TwilioTelephony:
             "StatusCallbackEvent": ["initiated", "ringing", "answered", "completed"],
             "Timeout": "25",
         }
+        if self.machine_detection:
+            # Async AMD: the call connects (and the agent starts talking) immediately; the
+            # machine/human result arrives later on its own signed callback. DetectMessageEnd
+            # waits for the beep, so a voicemail message lands after the greeting.
+            data |= {
+                "MachineDetection": "DetectMessageEnd",
+                "AsyncAmd": "true",
+                "AsyncAmdStatusCallback": f"{self.base}/telephony/twilio/amd",
+                "AsyncAmdStatusCallbackMethod": "POST",
+            }
         res = await self._post("/Calls.json", data)
         return CallHandle(self.name, str(res.get("sid")), str(res.get("status")))
 

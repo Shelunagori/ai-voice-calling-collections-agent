@@ -223,6 +223,33 @@ async def twilio_status(request: Request, state: AppState = Depends(get_state)) 
     return {"status": "ok"}
 
 
+@router.post("/telephony/twilio/amd", dependencies=[Depends(require_telephony)])
+async def twilio_amd(request: Request, state: AppState = Depends(get_state)) -> dict[str, str]:
+    """Async answering-machine detection result (signed, idempotent)."""
+    form = await _verified_form(request, state)
+    call_sid = form.get("CallSid", "")
+    answered_by = form.get("AnsweredBy", "unknown") or "unknown"
+    if not await state.repo.record_webhook_once(f"{call_sid}:amd", call_sid, "amd", form):
+        return {"status": "duplicate_ignored"}
+    metrics.inc("answered_by", {"answered_by": answered_by})
+    await state.repo.merge_usage(values={"answered_by": answered_by}, call_id=call_sid)
+    msg = {"type": "answered_by", "call_id": call_sid, "answered_by": answered_by}
+    if not await apply_answered_by(state, msg):
+        owner = await state.shared.owner_of(f"call:{call_sid}")
+        if owner and owner != state.instance_id:
+            await state.shared.send_control(owner, msg)
+    return {"status": "ok"}
+
+
+async def apply_answered_by(state: AppState, msg: dict[str, Any]) -> bool:
+    found = False
+    for sess in list(state.sessions.values()):
+        if sess.call_id == msg.get("call_id"):
+            found = True
+            await sess.on_answered_by(str(msg.get("answered_by")), state.settings.voicemail_action)
+    return found
+
+
 async def apply_call_status(state: AppState, msg: dict[str, Any]) -> bool:
     found = False
     for sess in list(state.sessions.values()):
@@ -239,6 +266,8 @@ async def handle_control(state: AppState, msg: dict[str, Any]) -> None:
     """Control messages from other replicas (shared.py pub/sub)."""
     if msg.get("type") == "call_status":
         await apply_call_status(state, msg)
+    elif msg.get("type") == "answered_by":
+        await apply_answered_by(state, msg)
     elif msg.get("type") == "superseded":
         # The call's media stream reconnected to another replica, which now owns the call.
         with contextlib.suppress(ValueError):

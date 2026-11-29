@@ -104,6 +104,11 @@ class Settings(BaseSettings):
     call_resume_enabled: bool = True
     max_call_resumes: int = 2
 
+    # Answering-machine detection (Twilio async AMD, billed per call by Twilio). On a machine:
+    # "leave_message" plays a fixed message with no name, creditor or debt; "hang_up" ends the call.
+    amd_enabled: bool = True
+    voicemail_action: Literal["leave_message", "hang_up"] = "leave_message"
+
     # Cost estimation (per-call usage x these rates). 0 = not configured: the estimate is
     # then reported as unknown instead of guessing. Set them from your own provider invoices.
     cost_currency: str = "USD"

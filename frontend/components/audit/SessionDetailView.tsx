@@ -23,7 +23,7 @@ import {
 } from "@/lib/audit-summary";
 import { humanize, ms, shortTime, yen } from "@/lib/format";
 import type { SessionDetail } from "@/lib/session-detail";
-import { asUsage, callRecovery, fmtCost, usageLines } from "@/lib/usage";
+import { answeredByLabel, asUsage, callRecovery, fmtCost, usageLines } from "@/lib/usage";
 
 const str = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : String(v));
 const money = (v: unknown) => (typeof v === "number" ? yen(v) : "—");
@@ -80,6 +80,7 @@ export function SessionDetailView({ id, d, operator, onRefresh }: { id: string; 
   const cost = d.cost_estimate ?? null;
   const recovery = callRecovery(d.audit);
   const resumes = recovery.filter((r) => r.kind === "resumed").length;
+  const answered = answeredByLabel(usage?.answered_by);
   const providers = (sess.providers ?? {}) as Record<string, string>;
   const [family, setFamily] = useState<Family | "all">("all");
 
@@ -121,6 +122,11 @@ export function SessionDetailView({ id, d, operator, onRefresh }: { id: string; 
           <Chip tone={prTone} title={str(sess.promise_status)}>
             {prText}
           </Chip>
+          {answered?.machine && (
+            <Chip tone="warn" dot data-testid="machine-pill" title={String(usage?.answered_by)}>
+              {answered.text}
+            </Chip>
+          )}
           {resumes > 0 && (
             <Chip tone="info" dot data-testid="resumed-pill" title="The call's media stream was restored on the same phone call">
               resumed ×{resumes}
@@ -372,6 +378,12 @@ export function SessionDetailView({ id, d, operator, onRefresh }: { id: string; 
           ) : (
             <>
               <dl className={s.kv} data-testid="usage-panel">
+                {phone && (
+                  <>
+                    <dt>Answered by</dt>
+                    <dd data-testid="answered-by">{answered ? answered.text : "not detected"}</dd>
+                  </>
+                )}
                 {usageLines(usage, cost).map((l) => (
                   <Fragment key={l.key}>
                     <dt>{l.label}</dt>

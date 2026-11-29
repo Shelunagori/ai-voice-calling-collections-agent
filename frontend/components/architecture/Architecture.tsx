@@ -112,6 +112,11 @@ const ROWS: [string, string, string][] = [
     "A dropped media stream, crash or redeploy continues the same phone call (same CallSid) from its last checkpoint. Max 2 resumes; identity kept, read-back replayed before a yes counts. Survives a restart only with Redis.",
   ],
   [
+    "Voicemail detection",
+    "Adapters implemented",
+    "Twilio async AMD (DetectMessageEnd). On a machine the agent stops and leaves a fixed message without name, creditor or debt, or hangs up (VOICEMAIL_ACTION). Contract-tested; not yet run on a live call.",
+  ],
+  [
     "Per-call usage & cost",
     "Implemented",
     "STT seconds, TTS characters, LLM requests and Twilio call time metered per call; cost = usage × configured prices, unknown when a price is missing. See /usage.",
@@ -164,10 +169,15 @@ type Scaling = NonNullable<Capabilities["scaling"]>;
 /** Live scaling / resilience settings of the backend this console talks to. */
 function RuntimeScaling() {
   const [sc, setSc] = useState<Scaling | null | "old" | "error">(null);
+  const [tel, setTel] = useState<Capabilities["telephony"] | null>(null);
   useEffect(() => {
     let live = true;
     getJSON<Capabilities>("/api/capabilities")
-      .then((c) => live && setSc(c.scaling ?? "old"))
+      .then((c) => {
+        if (!live) return;
+        setSc(c.scaling ?? "old");
+        setTel(c.telephony);
+      })
       .catch(() => live && setSc("error"));
     return () => {
       live = false;
@@ -184,6 +194,14 @@ function RuntimeScaling() {
       !sc.call_resume_enabled ? "Off" : sc.resume_survives_restart ? "On · survives restart" : "On · same process only",
       !sc.call_resume_enabled ? "mock" : sc.resume_survives_restart ? "ok" : "warn",
       `Up to ${sc.max_call_resumes} resumes per call, same CallSid only.`,
+    ],
+    [
+      "Voicemail detection",
+      tel?.answering_machine_detection === false ? "Off" : tel?.voicemail_action === "hang_up" ? "On · hang up" : "On · leave message",
+      tel?.answering_machine_detection === false ? "mock" : tel?.active ? "ok" : "warn",
+      tel?.active
+        ? "Twilio async AMD: the agent speaks at once; on a machine it stops and leaves a message with no name, creditor or debt."
+        : "Applies to live Twilio calls; telephony is not active on this backend.",
     ],
     ["Cost prices", sc.cost_rates_configured ? "Configured" : "Not set", sc.cost_rates_configured ? "ok" : "warn", sc.cost_rates_configured ? "Costs are estimated on /usage." : "Usage is metered; costs show as unknown."],
   ];

@@ -115,3 +115,17 @@ resume works only within the same process (dropped stream); a restart still ends
 (`app/voice/usage.py`): STT audio seconds, TTS characters, LLM requests; Twilio's `CallDuration` is merged
 in from the final status callback. Prices come from `COST_*` settings. A component that was used but has
 no rate makes the total "unknown" instead of a too-low number.
+
+**D23 — Voicemail detection: async AMD, speak first, stop on a machine.** Outbound calls request Twilio
+`MachineDetection=DetectMessageEnd` with `AsyncAmd=true`; the result arrives on the signed, idempotent
+`/telephony/twilio/amd` callback (forwarded to the owning replica like status callbacks). The agent starts
+talking as soon as the call connects, so a person never waits for detection. On `machine_end_*` the agent
+stops whatever it is saying or processing and, with `VOICEMAIL_ACTION=leave_message`, plays one fixed
+message that names no person, creditor or debt, then hangs up; `machine_start`, `fax` and
+`VOICEMAIL_ACTION=hang_up` end the call without speaking. `human` and `unknown` continue normally. The
+result is stored as `usage.answered_by` and in the audit trail (`call.answered_by`); outcomes
+`voicemail_left` / `answering_machine` show up as "voicemail" on `/usage`.
+Known limits: the greeting (which says the person's name) plays before detection finishes, as it does
+today for anyone who answers; a result that arrives before the media stream opened is recorded in usage but
+not applied to the session. Not yet run on a live call.
+
