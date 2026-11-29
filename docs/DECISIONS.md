@@ -149,3 +149,11 @@ writes batches in one transaction, skips status updates a later event overwrites
 the promise insert, and retries a failed batch one event at a time. Result: about 300 calls per process
 with no change in latency and no lost writes. Not yet repeated with real providers or PostgreSQL.
 
+**D26 — Self-hosted interpreter: Q8_0 GGUF on Ollama; 70B stays the default for now.** The LoRA adapter is
+merged into Ollama's public F16 Gemma GGUF by our own script (Ollama dropped runtime adapters; the HF
+weights are gated) and quantised to Q8_0. `LLM_PROVIDER=ollama` sends the exact training prompt in raw
+mode, optionally schema-constrained. Measured on the held-out set it is 5.5× faster than BYO-LoRA on
+Cloudflare and faster than the live 70B model (734 vs 940 ms p50, M4 GPU). However, it is 4.3 points
+less accurate on the production path (88.0% vs 92.3%), so it is opt-in until v3 data closes that gap.
+Q5/Q4 were rejected: they lost raw caller-rights recall.
+
