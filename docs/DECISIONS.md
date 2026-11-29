@@ -129,3 +129,14 @@ Known limits: the greeting (which says the person's name) plays before detection
 today for anyone who answers; a result that arrives before the media stream opened is recorded in usage but
 not applied to the session. Not yet run on a live call.
 
+**D24 — TTS audio cache only for text that cannot contain personal data.** Replies are templates, so many
+utterances repeat byte-for-byte across calls. `CachingTTS` (`app/providers/tts_cache.py`) wraps the TTS
+provider. A text is shared-cacheable only if it splits exactly into placeholder-free templates joined
+the way `ResponsePlan.render()` joins them, so no name, company, amount or date can end up in the shared
+cache; LLM-rephrased text is never cached. The greeting (name + company) is rendered while the phone rings
+into a private, in-memory entry with a short TTL, never written to disk. A miss is stored only after
+synthesis finished, so a barge-in never caches half a sentence; hits are replayed in 100 ms chunks so
+pacing and barge-in are unchanged. The key covers provider, model, voice, language and sample rate.
+Startup pre-warms every fixed sentence (skipped for mock TTS); `TTS_CACHE_DIR` keeps them across restarts.
+Usage records cached characters separately (`tts_chars_cached`), so the saving shows on `/usage`.
+

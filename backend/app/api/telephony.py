@@ -100,7 +100,7 @@ async def start_call(body: CallRequest, request: Request, state: AppState = Depe
     loaded = await state.repo.get_account(key)
     if not loaded:
         raise HTTPException(500, "demo data not seeded")
-    _, account = loaded
+    debtor, account = loaded
     sid = uuid.uuid4()
     from ..runtime import policy_from_settings
 
@@ -119,6 +119,7 @@ async def start_call(body: CallRequest, request: Request, state: AppState = Depe
     except ProviderError as e:
         raise HTTPException(502, f"telephony provider error: {e.kind.value}") from e
     await state.repo.increment_contact_attempts(account.account_id)
+    _prepare_greeting(state, debtor, body.language, str(sid))
     await state.shared.put_pending(
         str(sid),
         {
@@ -135,6 +136,20 @@ async def start_call(body: CallRequest, request: Request, state: AppState = Depe
         "call_id": handle.call_id,
         "decisions": [d.to_dict() for d in decisions],
     }
+
+
+def _prepare_greeting(state: AppState, debtor: Any, language: Language, sid: str) -> None:
+    """Synthesise the greeting while the phone rings, so first audio needs no TTS round trip.
+    The text contains the person's name, so it is a private, short-lived entry (tts_cache.py)."""
+    prepare = getattr(state.providers.tts, "prepare", None)
+    if prepare is None:
+        return
+    from ..domain.controller import ConversationController
+
+    text = ConversationController.greeting_text(debtor, language)
+    task = asyncio.create_task(prepare(text, language.value, context_id=sid))
+    state.background.add(task)
+    task.add_done_callback(state.background.discard)
 
 
 def _stream_twiml(state: AppState, sid: str) -> str:

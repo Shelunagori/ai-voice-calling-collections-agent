@@ -75,6 +75,7 @@ export type Capabilities = {
     call_resume_enabled: boolean;
     resume_survives_restart: boolean;
     max_call_resumes: number;
+    tts_cache?: { shared_entries: number; shared_bytes: number; private_entries: number; hits: number; misses: number } | null;
     cost_rates_configured: boolean;
   };
 };

@@ -141,6 +141,7 @@ async def capabilities(state: AppState = Depends(get_state)) -> dict[str, Any]:
             # Without Redis a resume only works inside one process (dropped stream, not a restart).
             "resume_survives_restart": s.call_resume_enabled and state.shared.shared,
             "max_call_resumes": s.max_call_resumes,
+            "tts_cache": (state.providers.tts.stats() if hasattr(state.providers.tts, "stats") else None),
             "cost_rates_configured": any(
                 (s.cost_telephony_per_min, s.cost_stt_per_min, s.cost_tts_per_1k_chars, s.cost_llm_per_request)
             ),

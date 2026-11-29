@@ -160,7 +160,10 @@ export function UsageDashboard() {
                 If a component was used but has no price set, the cost is <b>unknown</b> rather than a lower number. Prices: <code>COST_TELEPHONY_PER_MIN</code>,{" "}
                 <code>COST_STT_PER_MIN</code>, <code>COST_TTS_PER_1K_CHARS</code>, <code>COST_LLM_PER_REQUEST</code>.
               </li>
-              <li>&ldquo;TTS cached&rdquo; stays at 0% until the text-to-speech audio cache is built (next step in docs/HIGH_VOLUME_PLAN.md).</li>
+              <li>
+                &ldquo;TTS cached&rdquo; is the share of spoken characters served from the audio cache instead of the provider. Only sentences without a name, amount
+                or date are shared between calls; each call&apos;s greeting is rendered privately while the phone rings.
+              </li>
             </ul>
           </section>
         </div>

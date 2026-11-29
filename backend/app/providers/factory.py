@@ -65,6 +65,10 @@ def build_providers(s: Settings) -> Providers:
     else:
         tts = MockTTS(s.audio_sample_rate)
         labels["tts"] = "mock"
+    if s.tts_cache_enabled:
+        from .tts_cache import CachingTTS
+
+        tts = CachingTTS(tts, max_bytes=s.tts_cache_max_mb * 1024 * 1024, cache_dir=s.tts_cache_dir)
 
     telephony: Any
     if s.telephony_active:

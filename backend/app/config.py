@@ -109,6 +109,13 @@ class Settings(BaseSettings):
     amd_enabled: bool = True
     voicemail_action: Literal["leave_message", "hang_up"] = "leave_message"
 
+    # Text-to-speech audio cache (providers/tts_cache.py). Only placeholder-free template text
+    # is shared; a call's greeting is rendered privately while the phone rings.
+    tts_cache_enabled: bool = True
+    tts_cache_max_mb: int = 32
+    tts_cache_dir: str = ""  # optional: keep shared entries across restarts
+    tts_cache_prewarm: bool = True  # synthesise every static template at startup (paid once)
+
     # Cost estimation (per-call usage x these rates). 0 = not configured: the estimate is
     # then reported as unknown instead of guessing. Set them from your own provider invoices.
     cost_currency: str = "USD"

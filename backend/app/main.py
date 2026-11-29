@@ -83,6 +83,12 @@ def create_app(
         )
         app.state.app_state = state
         await shared.start_control(state.instance_id, lambda msg: telephony.handle_control(state, msg))
+        prewarm = getattr(provs.tts, "prewarm", None)
+        if prewarm is not None and s.tts_cache_prewarm and provs.labels.get("tts", "mock") != "mock":
+            # Background: startup never waits on the TTS provider.
+            t = asyncio.create_task(prewarm(["en", "ja"]))
+            state.background.add(t)
+            t.add_done_callback(state.background.discard)
         purge = asyncio.create_task(_retention_loop(repo))
         log.info(
             "startup",
@@ -118,6 +124,8 @@ def create_app(
                 if closer:
                     with contextlib.suppress(Exception):
                         await closer()
+            for t in list(state.background):
+                t.cancel()
             await shared.close()
             await engine.dispose()
 
