@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     cors_extra_origins: str = ""
 
     # Provider selection
-    llm_provider: Literal["mock", "cloudflare"] = "mock"
+    llm_provider: Literal["mock", "cloudflare", "ollama"] = "mock"
     stt_provider: Literal["mock", "cartesia"] = "mock"
     tts_provider: Literal["mock", "cartesia"] = "mock"
     response_mode: Literal["template", "llm"] = "template"
@@ -60,6 +60,12 @@ class Settings(BaseSettings):
     cloudflare_ai_lora_model: str = "@cf/google/gemma-2b-it-lora"
     cloudflare_judge_model: str = ""
     llm_timeout_s: float = 2.5
+
+    # Self-hosted interpreter (Ollama): the post-trained Gemma-2B + LoRA merged into a GGUF
+    # (training/serving/). OLLAMA_JSON_SCHEMA constrains decoding to the action schema.
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "vca-nlu-q8"
+    ollama_json_schema: bool = True
     llm_max_retries: int = 1
 
     # Cartesia
@@ -206,6 +212,8 @@ class Settings(BaseSettings):
         return origins
 
     def effective_llm_provider(self) -> str:
+        if self.llm_provider == "ollama" and self.ollama_base_url:
+            return "ollama"
         return "cloudflare" if self.llm_provider == "cloudflare" and self.cloudflare_configured else "mock"
 
     def effective_stt_provider(self) -> str:
