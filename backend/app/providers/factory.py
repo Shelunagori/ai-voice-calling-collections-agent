@@ -34,6 +34,10 @@ def build_providers(s: Settings) -> Providers:
                 s.cloudflare_account_id, s.cloudflare_api_token, s.cloudflare_ai_model, s.llm_max_retries
             )
             labels["llm"] = f"cloudflare:{s.cloudflare_ai_model}"
+    elif s.mock_llm_latency_ms > 0:
+        # Load testing: keep the LLM code path (and its latency) with a rule-backed mock.
+        llm = MockLLM(latency_s=s.mock_llm_latency_ms / 1000)
+        labels["llm"] = f"mock-llm:{s.mock_llm_latency_ms}ms"
     else:
         # In mock mode the rules parser is the language layer; no LLM object is used.
         llm = None
@@ -46,7 +50,8 @@ def build_providers(s: Settings) -> Providers:
         stt = CartesiaSTT(s.cartesia_api_key, s.cartesia_stt_model, s.cartesia_version, time.monotonic)
         labels["stt"] = f"cartesia:{s.cartesia_stt_model}"
     else:
-        stt = MockSTT(time.monotonic)
+        script = [x.strip() for x in s.mock_stt_script.split("|") if x.strip()]
+        stt = MockSTT(time.monotonic, script, final_delay_s=s.mock_stt_final_delay_ms / 1000, per_stream=bool(script))
         labels["stt"] = "mock"
 
     tts: Any
@@ -63,7 +68,7 @@ def build_providers(s: Settings) -> Providers:
         )
         labels["tts"] = f"cartesia:{s.cartesia_tts_model}"
     else:
-        tts = MockTTS(s.audio_sample_rate)
+        tts = MockTTS(s.audio_sample_rate, first_chunk_delay_s=s.mock_tts_first_audio_ms / 1000)
         labels["tts"] = "mock"
     if s.tts_cache_enabled:
         from .tts_cache import CachingTTS

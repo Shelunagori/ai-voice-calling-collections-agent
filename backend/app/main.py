@@ -64,7 +64,7 @@ def create_app(
         if s.app_env != "test":
             configure_logging(s.log_level)
         check_persistence(s)  # production/staging must not run on an ephemeral database
-        engine = make_engine(s.database_url)
+        engine = make_engine(s.database_url, s.db_pool_size, s.db_max_overflow)
         db_mode = await init_schema(engine, s.database_url, s.auto_migrate)
         db_revision = await verify_schema(engine, s, db_mode)
         repo = Repository(engine)

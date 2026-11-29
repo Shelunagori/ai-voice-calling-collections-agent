@@ -1,0 +1,156 @@
+{
+  "args": {
+    "base": "http://127.0.0.1:8200",
+    "webhook_base": "https://loadtest.invalid",
+    "levels": "1,100,200,300,400",
+    "lines": 4,
+    "ramp_s": 15.0,
+    "quiet_s": 0.6,
+    "call_timeout": 300.0,
+    "pause_s": 3.0,
+    "server_pid": 9015,
+    "json_out": "/private/tmp/claude-501/-Users-shelu-pl-code-new-ai-voice-calling-collections-agent/be191ed1-d471-4af4-8d5c-78dfded3e21d/scratchpad/lt-after.json"
+  },
+  "levels": [
+    {
+      "calls": 1,
+      "ok": 1,
+      "errors": {},
+      "wall_s": 99.1,
+      "turns": 4,
+      "turn_latency_ms": {
+        "p50": 1919,
+        "p95": 1953,
+        "max": 1953
+      },
+      "agent_audio_underrun_ms": {
+        "p50": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "health_ms": {
+        "p50": 5.8,
+        "p95": 6.6,
+        "errors": 0
+      },
+      "server_cpu_pct": {
+        "avg": 3.0,
+        "max": 6.1
+      },
+      "server_rss_mb_max": 121.8,
+      "client_loop_lag_ms_p95": 2.1
+    },
+    {
+      "calls": 100,
+      "ok": 100,
+      "errors": {},
+      "wall_s": 113.6,
+      "turns": 400,
+      "turn_latency_ms": {
+        "p50": 1809,
+        "p95": 1934,
+        "max": 1940
+      },
+      "agent_audio_underrun_ms": {
+        "p50": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "health_ms": {
+        "p50": 2.8,
+        "p95": 4.9,
+        "errors": 0
+      },
+      "server_cpu_pct": {
+        "avg": 32.6,
+        "max": 46.0
+      },
+      "server_rss_mb_max": 141.9,
+      "client_loop_lag_ms_p95": 0.4
+    },
+    {
+      "calls": 200,
+      "ok": 200,
+      "errors": {},
+      "wall_s": 113.6,
+      "turns": 800,
+      "turn_latency_ms": {
+        "p50": 1817,
+        "p95": 1935,
+        "max": 1942
+      },
+      "agent_audio_underrun_ms": {
+        "p50": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "health_ms": {
+        "p50": 2.4,
+        "p95": 4.4,
+        "errors": 0
+      },
+      "server_cpu_pct": {
+        "avg": 45.2,
+        "max": 60.4
+      },
+      "server_rss_mb_max": 172.5,
+      "client_loop_lag_ms_p95": 0.3
+    },
+    {
+      "calls": 300,
+      "ok": 300,
+      "errors": {},
+      "wall_s": 113.4,
+      "turns": 1200,
+      "turn_latency_ms": {
+        "p50": 1836,
+        "p95": 1933,
+        "max": 1952
+      },
+      "agent_audio_underrun_ms": {
+        "p50": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "health_ms": {
+        "p50": 2.7,
+        "p95": 7.4,
+        "errors": 0
+      },
+      "server_cpu_pct": {
+        "avg": 64.8,
+        "max": 94.7
+      },
+      "server_rss_mb_max": 190.6,
+      "client_loop_lag_ms_p95": 0.4
+    },
+    {
+      "calls": 400,
+      "ok": 400,
+      "errors": {},
+      "wall_s": 117.0,
+      "turns": 1600,
+      "turn_latency_ms": {
+        "p50": 1852,
+        "p95": 1997,
+        "max": 2104
+      },
+      "agent_audio_underrun_ms": {
+        "p50": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "health_ms": {
+        "p50": 5.4,
+        "p95": 127.3,
+        "errors": 0
+      },
+      "server_cpu_pct": {
+        "avg": 89.0,
+        "max": 109.7
+      },
+      "server_rss_mb_max": 236.5,
+      "client_loop_lag_ms_p95": 1.0
+    }
+  ]
+}

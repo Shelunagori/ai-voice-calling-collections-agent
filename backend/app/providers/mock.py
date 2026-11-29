@@ -161,16 +161,22 @@ class MockSTT:
         script: list[str] | None = None,
         final_delay_s: float = 0.0,
         sleep: Sleep = asyncio.sleep,
+        per_stream: bool = False,
     ) -> None:
         self._mono = monotonic
         self.script: deque[str] = deque(script or [])
         self.final_delay_s = final_delay_s
         self._sleep = sleep
+        # per_stream: every stream gets its own copy of the script (load testing: each simulated
+        # caller says the same lines). Streams are then not retained, so memory stays flat.
+        self.per_stream = per_stream
         self.streams: list[MockSTTStream] = []
 
     async def open_stream(self, language: str, sample_rate: int) -> MockSTTStream:
-        s = MockSTTStream(sample_rate, self.script, self.final_delay_s, self._mono, self._sleep)
-        self.streams.append(s)
+        script = deque(self.script) if self.per_stream else self.script
+        s = MockSTTStream(sample_rate, script, self.final_delay_s, self._mono, self._sleep)
+        if not self.per_stream:
+            self.streams.append(s)
         return s
 
 

@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     # database (logged CRITICAL). Never on by default; not for normal production use.
     allow_ephemeral_database: bool = False
     seed_demo_data: bool = True
+    # PostgreSQL connection pool per process. Session events are written in batches (one
+    # connection per batch), so a small pool serves many calls; raise it with replicas in mind.
+    db_pool_size: int = 5
+    db_max_overflow: int = 5
     transcript_retention_days: int = 30
 
     frontend_url: str = "http://localhost:3000"
@@ -115,6 +119,13 @@ class Settings(BaseSettings):
     tts_cache_max_mb: int = 32
     tts_cache_dir: str = ""  # optional: keep shared entries across restarts
     tts_cache_prewarm: bool = True  # synthesise every static template at startup (paid once)
+
+    # Mock-provider realism, for load tests only (no effect on real providers). Defaults keep the
+    # mocks instant. MOCK_STT_SCRIPT: "|"-separated lines every simulated caller says, in order.
+    mock_llm_latency_ms: int = 0  # > 0: mock LLM in the NLU path with this delay
+    mock_stt_script: str = ""
+    mock_stt_final_delay_ms: int = 0
+    mock_tts_first_audio_ms: int = 0
 
     # Cost estimation (per-call usage x these rates). 0 = not configured: the estimate is
     # then reported as unknown instead of guessing. Set them from your own provider invoices.
