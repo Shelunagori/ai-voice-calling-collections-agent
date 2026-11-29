@@ -1,0 +1,1053 @@
+{
+  "info": {
+    "_postman_id": "0715582a-9446-5015-b86d-bcd047fd5834",
+    "name": "AI Voice Collections Agent API",
+    "description": "All backend APIs, grouped by area, plus the Twilio webhooks (signed automatically), WebSocket reference and the Next.js console proxy.\n\nPick an environment (Local or Render) and set `operatorToken`; for webhooks also `twilioAuthToken` and `twilioWebhookBase`. Synthetic data only.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "01 Health & capabilities",
+      "description": "Liveness, readiness and what this backend can do. No auth.",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Liveness. Always 200 while the process runs."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ready",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ready",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ready"
+              ]
+            },
+            "description": "Readiness: database (backend, durability, schema revision), shared store (memory / redis), providers, telephony. 503 while draining or when a dependency is down."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Capabilities",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/capabilities",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "capabilities"
+              ]
+            },
+            "description": "Providers and mock mode, telephony flags (incl. answering_machine_detection, voicemail_action), simulated policy, and `scaling` (shared store, call resume, cost prices)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Prometheus metrics",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/metrics",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "metrics"
+              ]
+            },
+            "description": "Prometheus text: provider latency/errors, stage latency, barge-ins, sessions, call_status, answered_by, sessions_resumed, call_resume_*."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 Scenarios & accounts",
+      "description": "Synthetic demo data. No auth.",
+      "item": [
+        {
+          "name": "List scenarios",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/scenarios",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "scenarios"
+              ]
+            },
+            "description": "The seven synthetic scenarios (A-G) with terms and scripts."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Accounts (contact eligibility)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/accounts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "accounts"
+              ]
+            },
+            "description": "Per synthetic account: stop-contact, contact attempts, eligibility."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Contact points",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/contact-points",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "contact-points"
+              ]
+            },
+            "description": "Stop-contact by contact point (masked label only; numbers are stored hashed)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 Sessions & audit",
+      "description": "Session list and full audit detail. Phone-session detail needs the operator token.",
+      "item": [
+        {
+          "name": "List sessions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/sessions?limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "sessions"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20",
+                  "description": "max 100"
+                }
+              ]
+            },
+            "description": "Latest sessions. Test script saves the first id to {{sessionId}}."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"200 OK\", () => pm.response.to.have.status(200));",
+                  "const rows = pm.response.json();",
+                  "if (Array.isArray(rows) && rows.length) { pm.collectionVariables.set(\"sessionId\", rows[0].id); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Session detail",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{operatorToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/sessions/{{sessionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "sessions",
+                "{{sessionId}}"
+              ]
+            },
+            "description": "Session row (incl. `usage`), turns, audit trail, promise, latency, and `cost_estimate` when usage was metered. Phone sessions require the operator token."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 Metrics",
+      "description": "Aggregates. No per-person data. No auth.",
+      "item": [
+        {
+          "name": "Usage & cost",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/metrics/usage?limit=200",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "metrics",
+                "usage"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "200",
+                  "description": "max 1000 sessions"
+                }
+              ]
+            },
+            "description": "Per-call usage and cost: overall and by `channel:outcome` (promise, voicemail, stop_contact_requested, ...). Cost is `unknown` (null) when a used component has no COST_* price."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Latency",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/metrics/latency",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "metrics",
+                "latency"
+              ]
+            },
+            "description": "Per-stage p50/p95 grouped by provider mode (mock timings are labelled)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 Operator",
+      "description": "Requires `Authorization: Bearer {{operatorToken}}` (the backend's OPERATOR_TOKEN).",
+      "item": [
+        {
+          "name": "Start outbound call",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{operatorToken}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/operator/calls",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "operator",
+                "calls"
+              ]
+            },
+            "description": "Places a real Twilio call when telephony is active. Checks: operator token, IP rate limit (shared across replicas with Redis), E.164, allow-list (unless DEMO_CALL_ALLOW_ANY_NUMBER), contact policy (calling window, attempts, stop-contact). Returns `dialing` with session/call ids, or `blocked_by_policy` with the decisions. With AMD_ENABLED the call requests async answering-machine detection. Saves {{sessionId}} and {{callSid}}.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{toNumber}}\",\n  \"scenario\": \"A\",\n  \"language\": \"en\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "if (b.session_id) pm.collectionVariables.set(\"sessionId\", b.session_id);",
+                  "if (b.call_id) pm.collectionVariables.set(\"callSid\", b.call_id);",
+                  "pm.test(\"dialing or blocked by policy\", () => pm.expect([\"dialing\", \"blocked_by_policy\"]).to.include(b.status));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reset demo data",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{operatorToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/operator/reset-demo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "operator",
+                "reset-demo"
+              ]
+            },
+            "description": "Re-seeds synthetic accounts (clears stop-contact flags and attempts)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06 Evaluation",
+      "description": "32-scenario suite on mock providers and a virtual clock.",
+      "item": [
+        {
+          "name": "Run evaluation",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/eval/run",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "eval",
+                "run"
+              ]
+            },
+            "description": "Runs the suite (rate-limited: 3 per 10 min per client). Saves {{runId}} when returned."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "const id = b.run_id || b.id || (b.run && b.run.id);",
+                  "if (id) pm.collectionVariables.set(\"runId\", id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Run evaluation with LLM judge",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{operatorToken}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/eval/run-llm-judge",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "eval",
+                "run-llm-judge"
+              ]
+            },
+            "description": "Operator only; needs Cloudflare credentials (409 otherwise)."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const b = pm.response.json();",
+                  "const id = b.run_id || b.id || (b.run && b.run.id);",
+                  "if (id) pm.collectionVariables.set(\"runId\", id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List runs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/eval/runs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "eval",
+                "runs"
+              ]
+            },
+            "description": "Previous evaluation runs."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                  "const rows = pm.response.json();",
+                  "if (Array.isArray(rows) && rows.length) { pm.collectionVariables.set(\"runId\", rows[0].id); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Run detail",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/eval/runs/{{runId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "eval",
+                "runs",
+                "{{runId}}"
+              ]
+            },
+            "description": "One run with per-case results."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "07 Telephony webhooks (Twilio)",
+      "description": "Normally called by Twilio. Every request is signed by the collection's pre-request script (X-Twilio-Signature). Set `twilioAuthToken` and `twilioWebhookBase` to the backend's TWILIO_AUTH_TOKEN and TWILIO_WEBHOOK_BASE_URL. Routes return 404 unless telephony is enabled and configured.",
+      "item": [
+        {
+          "name": "Voice webhook (call answered)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/telephony/twilio/voice?session_id={{sessionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "telephony",
+                "twilio",
+                "voice"
+              ],
+              "query": [
+                {
+                  "key": "session_id",
+                  "value": "{{sessionId}}",
+                  "description": "from Start outbound call"
+                }
+              ]
+            },
+            "description": "Returns TwiML `<Connect><Stream>` with session_id + per-call token, followed by `<Redirect>` to the resume URL. Unknown session = inbound call (fresh verification-first session).",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "CallSid",
+                  "value": "{{callSid}}",
+                  "type": "text"
+                },
+                {
+                  "key": "From",
+                  "value": "{{toNumber}}",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Twilio request signature (X-Twilio-Signature): HMAC-SHA1 over the public URL + sorted form params,",
+                  "// keyed with TWILIO_AUTH_TOKEN, base64. The backend validates against TWILIO_WEBHOOK_BASE_URL + path,",
+                  "// so {{twilioWebhookBase}} must equal the backend's TWILIO_WEBHOOK_BASE_URL (not necessarily {{baseUrl}}).",
+                  "const token = pm.environment.get(\"twilioAuthToken\") || pm.collectionVariables.get(\"twilioAuthToken\");",
+                  "if (!token) { throw new Error(\"Set twilioAuthToken (the backend's TWILIO_AUTH_TOKEN) to sign Twilio webhooks.\"); }",
+                  "const base = (pm.environment.get(\"twilioWebhookBase\") || pm.collectionVariables.get(\"twilioWebhookBase\") || \"\").replace(/\\/$/, \"\");",
+                  "const u = pm.request.url;",
+                  "const path = \"/\" + u.path.join(\"/\");",
+                  "const q = u.query && u.query.count() ? \"?\" + u.query.filter(p => !p.disabled).map(p => `${p.key}=${pm.variables.replaceIn(p.value)}`).join(\"&\") : \"\";",
+                  "let data = base + path + q;",
+                  "const params = {};",
+                  "(pm.request.body && pm.request.body.urlencoded ? pm.request.body.urlencoded.all() : []).forEach(p => {",
+                  "  if (!p.disabled) params[p.key] = pm.variables.replaceIn(p.value);",
+                  "});",
+                  "Object.keys(params).sort().forEach(k => { data += k + params[k]; });",
+                  "const sig = CryptoJS.enc.Base64.stringify(CryptoJS.HmacSHA1(data, token));",
+                  "pm.request.headers.upsert({ key: \"X-Twilio-Signature\", value: sig });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Voice webhook (resume same call)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/telephony/twilio/voice?session_id={{sessionId}}&resume=1",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "telephony",
+                "twilio",
+                "voice"
+              ],
+              "query": [
+                {
+                  "key": "session_id",
+                  "value": "{{sessionId}}",
+                  "description": ""
+                },
+                {
+                  "key": "resume",
+                  "value": "1",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "What Twilio calls via `<Redirect>` when the media stream closed without a hang-up. Returns a new `<Connect><Stream>` if a checkpoint exists for this session and the same CallSid and the resume limit is not reached; otherwise `<Hangup/>`.",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "CallSid",
+                  "value": "{{callSid}}",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Twilio request signature (X-Twilio-Signature): HMAC-SHA1 over the public URL + sorted form params,",
+                  "// keyed with TWILIO_AUTH_TOKEN, base64. The backend validates against TWILIO_WEBHOOK_BASE_URL + path,",
+                  "// so {{twilioWebhookBase}} must equal the backend's TWILIO_WEBHOOK_BASE_URL (not necessarily {{baseUrl}}).",
+                  "const token = pm.environment.get(\"twilioAuthToken\") || pm.collectionVariables.get(\"twilioAuthToken\");",
+                  "if (!token) { throw new Error(\"Set twilioAuthToken (the backend's TWILIO_AUTH_TOKEN) to sign Twilio webhooks.\"); }",
+                  "const base = (pm.environment.get(\"twilioWebhookBase\") || pm.collectionVariables.get(\"twilioWebhookBase\") || \"\").replace(/\\/$/, \"\");",
+                  "const u = pm.request.url;",
+                  "const path = \"/\" + u.path.join(\"/\");",
+                  "const q = u.query && u.query.count() ? \"?\" + u.query.filter(p => !p.disabled).map(p => `${p.key}=${pm.variables.replaceIn(p.value)}`).join(\"&\") : \"\";",
+                  "let data = base + path + q;",
+                  "const params = {};",
+                  "(pm.request.body && pm.request.body.urlencoded ? pm.request.body.urlencoded.all() : []).forEach(p => {",
+                  "  if (!p.disabled) params[p.key] = pm.variables.replaceIn(p.value);",
+                  "});",
+                  "Object.keys(params).sort().forEach(k => { data += k + params[k]; });",
+                  "const sig = CryptoJS.enc.Base64.stringify(CryptoJS.HmacSHA1(data, token));",
+                  "pm.request.headers.upsert({ key: \"X-Twilio-Signature\", value: sig });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Status callback",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/telephony/twilio/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "telephony",
+                "twilio",
+                "status"
+              ]
+            },
+            "description": "Call lifecycle. Idempotent per CallSid:CallStatus:SequenceNumber. Terminal statuses end the live session (forwarded to the owning replica over Redis when needed) and record CallDuration into usage.telephony_seconds.",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "CallSid",
+                  "value": "{{callSid}}",
+                  "type": "text"
+                },
+                {
+                  "key": "CallStatus",
+                  "value": "completed",
+                  "type": "text"
+                },
+                {
+                  "key": "CallDuration",
+                  "value": "42",
+                  "type": "text"
+                },
+                {
+                  "key": "SequenceNumber",
+                  "value": "1",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Twilio request signature (X-Twilio-Signature): HMAC-SHA1 over the public URL + sorted form params,",
+                  "// keyed with TWILIO_AUTH_TOKEN, base64. The backend validates against TWILIO_WEBHOOK_BASE_URL + path,",
+                  "// so {{twilioWebhookBase}} must equal the backend's TWILIO_WEBHOOK_BASE_URL (not necessarily {{baseUrl}}).",
+                  "const token = pm.environment.get(\"twilioAuthToken\") || pm.collectionVariables.get(\"twilioAuthToken\");",
+                  "if (!token) { throw new Error(\"Set twilioAuthToken (the backend's TWILIO_AUTH_TOKEN) to sign Twilio webhooks.\"); }",
+                  "const base = (pm.environment.get(\"twilioWebhookBase\") || pm.collectionVariables.get(\"twilioWebhookBase\") || \"\").replace(/\\/$/, \"\");",
+                  "const u = pm.request.url;",
+                  "const path = \"/\" + u.path.join(\"/\");",
+                  "const q = u.query && u.query.count() ? \"?\" + u.query.filter(p => !p.disabled).map(p => `${p.key}=${pm.variables.replaceIn(p.value)}`).join(\"&\") : \"\";",
+                  "let data = base + path + q;",
+                  "const params = {};",
+                  "(pm.request.body && pm.request.body.urlencoded ? pm.request.body.urlencoded.all() : []).forEach(p => {",
+                  "  if (!p.disabled) params[p.key] = pm.variables.replaceIn(p.value);",
+                  "});",
+                  "Object.keys(params).sort().forEach(k => { data += k + params[k]; });",
+                  "const sig = CryptoJS.enc.Base64.stringify(CryptoJS.HmacSHA1(data, token));",
+                  "pm.request.headers.upsert({ key: \"X-Twilio-Signature\", value: sig });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "AMD callback (answering machine)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/telephony/twilio/amd",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "telephony",
+                "twilio",
+                "amd"
+              ]
+            },
+            "description": "Async answering-machine detection result. Idempotent per call. `machine_end_*` -> voicemail message (or hang-up with VOICEMAIL_ACTION=hang_up); `machine_start`/`fax` -> hang-up; `human`/`unknown` -> continue. Stored as usage.answered_by. Values: human, unknown, machine_start, machine_end_beep, machine_end_silence, machine_end_other, fax.",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "CallSid",
+                  "value": "{{callSid}}",
+                  "type": "text"
+                },
+                {
+                  "key": "AnsweredBy",
+                  "value": "machine_end_beep",
+                  "type": "text"
+                },
+                {
+                  "key": "MachineDetectionDuration",
+                  "value": "4100",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Twilio request signature (X-Twilio-Signature): HMAC-SHA1 over the public URL + sorted form params,",
+                  "// keyed with TWILIO_AUTH_TOKEN, base64. The backend validates against TWILIO_WEBHOOK_BASE_URL + path,",
+                  "// so {{twilioWebhookBase}} must equal the backend's TWILIO_WEBHOOK_BASE_URL (not necessarily {{baseUrl}}).",
+                  "const token = pm.environment.get(\"twilioAuthToken\") || pm.collectionVariables.get(\"twilioAuthToken\");",
+                  "if (!token) { throw new Error(\"Set twilioAuthToken (the backend's TWILIO_AUTH_TOKEN) to sign Twilio webhooks.\"); }",
+                  "const base = (pm.environment.get(\"twilioWebhookBase\") || pm.collectionVariables.get(\"twilioWebhookBase\") || \"\").replace(/\\/$/, \"\");",
+                  "const u = pm.request.url;",
+                  "const path = \"/\" + u.path.join(\"/\");",
+                  "const q = u.query && u.query.count() ? \"?\" + u.query.filter(p => !p.disabled).map(p => `${p.key}=${pm.variables.replaceIn(p.value)}`).join(\"&\") : \"\";",
+                  "let data = base + path + q;",
+                  "const params = {};",
+                  "(pm.request.body && pm.request.body.urlencoded ? pm.request.body.urlencoded.all() : []).forEach(p => {",
+                  "  if (!p.disabled) params[p.key] = pm.variables.replaceIn(p.value);",
+                  "});",
+                  "Object.keys(params).sort().forEach(k => { data += k + params[k]; });",
+                  "const sig = CryptoJS.enc.Base64.stringify(CryptoJS.HmacSHA1(data, token));",
+                  "pm.request.headers.upsert({ key: \"X-Twilio-Signature\", value: sig });"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "08 WebSockets (reference)",
+      "description": "Postman's v2.1 collection format cannot hold WebSocket requests; open them with **New → WebSocket** in Postman.\n\n**Browser session** `{{wsBaseUrl}}/ws/session?scenario=A&lang=en&mode=text`\n- Client → server JSON: `{\"type\":\"text\",\"text\":\"yes this is me\"}`, `{\"type\":\"interrupt\"}`, `{\"type\":\"end\"}`, `{\"type\":\"ping\"}`\n- Voice mode (`mode=voice`): binary PCM16 mono little-endian at 16 kHz.\n- Server → client: JSON events (`session.created`, `state`, `audit`, `agent.speaking`, `turn.caller`, `turn.agent`, `latency`, `session.ended`, `audio.clear`) and binary audio (4-byte big-endian generation + PCM16).\n- Rate-limited per client; capacity MAX_CONCURRENT_SESSIONS.\n\n**Twilio media stream** `{{wsBaseUrl}}/telephony/twilio/media` (Twilio only)\n- `start` event must carry customParameters `session_id` and `token` (HMAC from the voice webhook's TwiML) and the `callSid`.\n- `media` events: base64 μ-law 8 kHz; `stop` = caller hung up. Closing without `stop` keeps the call resumable.",
+      "item": []
+    },
+    {
+      "name": "09 Frontend proxy (Next.js)",
+      "description": "Same-origin routes on the console ({{frontendUrl}}). The server adds OPERATOR_TOKEN; the browser never sees it. Start Call only accepts same-origin JSON, so the Origin header must equal {{frontendUrl}}.",
+      "item": [
+        {
+          "name": "Start call (via console)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "{{frontendUrl}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{frontendUrl}}/api/operator/calls",
+              "host": [
+                "{{frontendUrl}}"
+              ],
+              "path": [
+                "api",
+                "operator",
+                "calls"
+              ]
+            },
+            "description": "Proxies to the backend Start outbound call. Returns `{ok, outcome: dialing|blocked_by_policy, session_id, call_id, decisions}`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to\": \"{{toNumber}}\",\n  \"scenario\": \"A\",\n  \"language\": \"en\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Session detail (via console)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{frontendUrl}}/api/operator/sessions/{{sessionId}}",
+              "host": [
+                "{{frontendUrl}}"
+              ],
+              "path": [
+                "api",
+                "operator",
+                "sessions",
+                "{{sessionId}}"
+              ]
+            },
+            "description": "Proxies to backend Session detail with the server-side token. Returns `{ok, operator, detail}`."
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "sessionId",
+      "value": ""
+    },
+    {
+      "key": "callSid",
+      "value": ""
+    },
+    {
+      "key": "runId",
+      "value": ""
+    }
+  ]
+}

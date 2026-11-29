@@ -354,4 +354,4 @@ docs/                     architecture, voice runtime, policy, evaluation, telep
 - native-speaker review;
 - self-hosted serving of the post-trained interpreter ([results](docs/POST_TRAINING_RESULTS.md), [plan](docs/POST_TRAINING_PLAN.md)).
 
-Design decisions and trade-offs: [docs/DECISIONS.md](docs/DECISIONS.md).
+Design decisions and trade-offs: [docs/DECISIONS.md](docs/DECISIONS.md). API collection for Postman: [docs/postman/](docs/postman/).
