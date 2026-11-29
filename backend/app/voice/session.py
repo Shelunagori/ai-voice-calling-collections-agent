@@ -447,6 +447,47 @@ class VoiceSession:
             "usage": self.d.usage.to_dict(),
         }
 
+    # ------------------------------------------------------------------ answering machine
+    async def on_answered_by(self, answered_by: str, action: str) -> None:
+        """Apply Twilio's answering-machine detection result (async AMD).
+
+        The agent starts talking as soon as the call connects, so a person never waits for
+        detection. If a machine is detected later, whatever is being said or processed is
+        stopped; then the fixed voicemail message is played, or the call simply ends.
+        """
+        if self.lifecycle.terminal:
+            return
+        self.d.usage.answered_by = answered_by
+        outcome = self.c.on_answered_by(answered_by, action)
+        self._log("answered_by", answered_by=answered_by, ended=self.c.state.ended)
+        if Effect.END_CALL not in outcome.effects:
+            self._emit_state()
+            return
+        cur = asyncio.current_task()
+        self._resume = None
+        self._pending_text = None
+        if self._playback and self._playback.task and not self._playback.task.done():
+            self.gen += 1  # stale audio is never sent again
+            self._playback.task.cancel()
+            with contextlib.suppress(Exception):
+                await self.transport.clear_audio(self.gen)
+        if self._process_task and self._process_task is not cur and not self._process_task.done():
+            self._process_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._process_task
+        self._emit_state()
+        if not outcome.plan.acts:
+            await self.end(self.c.state.ended_reason or "answering_machine")
+            return
+        if self.state == VoiceState.AGENT_SPEAKING:
+            self.lifecycle.to(VoiceState.INTERRUPTED, "answering_machine")
+        if self.lifecycle.can(VoiceState.PROCESSING):
+            self.lifecycle.to(VoiceState.PROCESSING, "answering_machine")
+        lat = TurnLatency(self.c.turn_index, "system")
+        lat.mark("turn_commit", self._mono())
+        lat.mark("policy_done", self._mono())
+        self._process_task = asyncio.create_task(self._respond(outcome, lat))
+
     # ------------------------------------------------------------------ inputs
     async def on_audio(self, pcm16: bytes) -> None:
         if self.lifecycle.terminal:

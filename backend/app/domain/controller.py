@@ -222,6 +222,36 @@ class ConversationController:
         self._plan([Act.RESUMED, *self._current_question()], out)
         return out
 
+    # ------------------------------------------------------------------ answering machine
+    def on_answered_by(self, answered_by: str, action: str) -> TurnOutcome:
+        """Twilio's answering-machine detection result for this call.
+
+        `human` / `unknown`: recorded, the conversation continues. A machine or fax ends the
+        call. With action "leave_message" and a finished machine greeting (beep / silence),
+        a fixed message is left that says nothing about the person, the creditor or the debt;
+        otherwise the call is ended without speaking. A pending proposal never survives.
+        """
+        out = self._new_outcome()
+        machine = answered_by.startswith("machine") or answered_by == "fax"
+        leave = machine and action == "leave_message" and answered_by.startswith("machine_end")
+        self.audit.record(
+            AuditType.CALL_ANSWERED_BY,
+            self.turn_index,
+            answered_by=answered_by,
+            action=("leave_message" if leave else "hang_up") if machine else "continue",
+        )
+        if not machine or self.state.ended:
+            out.plan = ResponsePlan(acts=[], language=self.lang)
+            return out
+        if self.state.promise_status == PromiseStatus.PENDING_CONFIRMATION:
+            self.state.promise_status = PromiseStatus.NONE
+        self._end(out, "voicemail_left" if leave else "answering_machine")
+        if leave:
+            self._plan([Act.VOICEMAIL], out)
+        else:
+            out.plan = ResponsePlan(acts=[], language=self.lang, end_call=True)
+        return out
+
     def on_silence(self) -> TurnOutcome:
         out = self._new_outcome()
         if self.state.ended:

@@ -71,7 +71,11 @@ def build_providers(s: Settings) -> Providers:
         from .twilio import TwilioTelephony
 
         telephony = TwilioTelephony(
-            s.twilio_account_sid, s.twilio_auth_token, s.twilio_phone_number, s.twilio_webhook_base_url
+            s.twilio_account_sid,
+            s.twilio_auth_token,
+            s.twilio_phone_number,
+            s.twilio_webhook_base_url,
+            machine_detection=s.amd_enabled,
         )
         labels["telephony"] = "twilio"
     else:

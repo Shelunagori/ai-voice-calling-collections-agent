@@ -118,6 +118,8 @@ async def capabilities(state: AppState = Depends(get_state)) -> dict[str, Any]:
             "allowed_numbers_configured": len(s.allowed_call_numbers),
             "allow_any_number": s.demo_call_allow_any_number,
             "transfer_number_configured": bool(s.twilio_transfer_number),
+            "answering_machine_detection": s.amd_enabled,
+            "voicemail_action": s.voicemail_action,
         },
         "languages": ["en", "ja"],
         "latency_budget_ms": 1500,

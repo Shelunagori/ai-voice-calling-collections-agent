@@ -83,6 +83,23 @@ export function usageLines(u: CallUsage, cost: CostEstimate | null | undefined):
   ];
 }
 
+const ANSWERED_BY: Record<string, string> = {
+  human: "A person",
+  unknown: "Undetermined (treated as a person)",
+  machine_start: "Answering machine (greeting)",
+  machine_end_beep: "Answering machine (after beep)",
+  machine_end_silence: "Answering machine (after silence)",
+  machine_end_other: "Answering machine",
+  fax: "Fax",
+};
+
+/** Twilio answering-machine detection result, or null when detection did not run. */
+export function answeredByLabel(v: unknown): { text: string; machine: boolean } | null {
+  if (!v) return null;
+  const k = String(v);
+  return { text: ANSWERED_BY[k] ?? k, machine: k.startsWith("machine") || k === "fax" };
+}
+
 // ------------------------------------------------------------------ call recovery
 export type RecoveryStep = {
   id: string;
@@ -123,6 +140,8 @@ export function resumeCount(audit: AuditRow[]): number {
 const OUTCOME_LABELS: Record<string, string> = {
   promise: "Promise confirmed",
   voicemail: "Voicemail",
+  voicemail_left: "Voicemail left",
+  answering_machine: "Answering machine, hung up",
   caller_hangup: "Caller hung up",
   completed: "Completed, no promise",
   stop_contact_requested: "Stop-contact",

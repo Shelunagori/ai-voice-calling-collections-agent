@@ -16,6 +16,7 @@ class AuditType(StrEnum):
     CALL_STATUS = "call.status"
     CALL_DISCONNECTED = "call.disconnected"
     CALL_RESUMED = "call.resumed"
+    CALL_ANSWERED_BY = "call.answered_by"  # Twilio answering-machine detection result
     SESSION_ENDED = "session.ended"
     IDENTITY_CHALLENGE = "identity.challenge"
     IDENTITY_NAME_CONFIRMED = "identity.name_confirmed"
