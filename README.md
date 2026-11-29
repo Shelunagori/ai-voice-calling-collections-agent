@@ -126,8 +126,9 @@ scores actions and slots exactly and treats a dropped caller-rights intent as a 
   alone took the 70B production path from 86.3% to 92.3%.
 - Honest limits: the raw model still misses one Japanese human-transfer phrasing (the rules safety net
   catches it: caller-rights recall is 100% on the production path); Cloudflare's BYO-LoRA beta serves the adapter at 4.1 s p50, so the latency
-  budget is not met on that path and self-hosted serving is the next step; Japanese training rows are not
-  native-reviewed. Full write-up: [docs/POST_TRAINING_RESULTS.md](docs/POST_TRAINING_RESULTS.md).
+  budget is not met on that path. Self-hosted (adapter merged into a Q8_0 GGUF on Ollama) it answers in 734 ms
+  p50 on an M4, but scores 88.0% vs 92.3% for the 70B model on the production path, so 70B stays the default;
+  Japanese training rows are not native-reviewed. Full write-up: [docs/POST_TRAINING_RESULTS.md](docs/POST_TRAINING_RESULTS.md).
 
 ## Engineering findings from real PSTN tests
 
@@ -348,11 +349,11 @@ docs/                     architecture, voice runtime, policy, evaluation, telep
 - model-based VAD and turn detection;
 - streaming LLM → sentence-level TTS;
 - a live benchmark with p95 targets;
-- Redis-backed sessions for multiple replicas;
 - warm human hand-off;
 - real SMS/e-mail providers;
 - counsel-reviewed consent and recording disclosures;
 - native-speaker review;
-- self-hosted serving of the post-trained interpreter ([results](docs/POST_TRAINING_RESULTS.md), [plan](docs/POST_TRAINING_PLAN.md)).
+- the post-trained interpreter as the live default: it now runs self-hosted (Q8_0 on Ollama, 734 ms p50 on
+  an M4) but is 4.3 points below the 70B model on the production path ([results](docs/POST_TRAINING_RESULTS.md#self-hosted-serving-2026-11-29)).
 
-Design decisions and trade-offs: [docs/DECISIONS.md](docs/DECISIONS.md).
+Design decisions and trade-offs: [docs/DECISIONS.md](docs/DECISIONS.md). API collection for Postman: [docs/postman/](docs/postman/).

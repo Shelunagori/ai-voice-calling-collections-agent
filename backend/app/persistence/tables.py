@@ -91,6 +91,7 @@ voice_sessions = sa.Table(
     sa.Column("providers", sa.JSON, nullable=False),
     sa.Column("state", sa.JSON, nullable=False),
     sa.Column("summary", sa.JSON, nullable=True),
+    sa.Column("usage", sa.JSON, nullable=True),  # per-call metered usage (voice/usage.py)
     sa.Column("started_at", TS, nullable=False),
     sa.Column("ended_at", TS, nullable=True),
     sa.Column("transcript_expires_at", TS, nullable=False),

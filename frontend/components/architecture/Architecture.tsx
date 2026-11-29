@@ -1,11 +1,12 @@
 "use client";
 
 import { m } from "framer-motion";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Chip } from "@/components/ui/Chip";
 import { cx } from "@/components/ui/cx";
 import { MotionRoot, SPRING } from "@/components/ui/motion";
 import ui from "@/components/ui/ui.module.css";
+import { getJSON, type Capabilities } from "@/lib/api";
 import a from "./arch.module.css";
 
 type Kind = "llm" | "auth" | undefined;
@@ -101,6 +102,31 @@ const ROWS: [string, string, string][] = [
   ["Human transfer", "Domain-level", "Deterministic state; live PSTN <Dial> only when Twilio + transfer number are configured."],
   ["SMS / e-mail", "Interface + mock", "Notifier interface; promise confirmations go to a mock outbox."],
   [
+    "Shared state (Redis)",
+    "Adapters implemented",
+    "Pending calls, rate limits, call checkpoints and session owners behind one store; Redis when REDIS_URL is set, in-process otherwise. Status callbacks reaching the wrong replica are forwarded to the owner over pub/sub. Tested against fakeredis, not yet a live Redis.",
+  ],
+  [
+    "Call resume",
+    "Implemented",
+    "A dropped media stream, crash or redeploy continues the same phone call (same CallSid) from its last checkpoint. Max 2 resumes; identity kept, read-back replayed before a yes counts. Survives a restart only with Redis.",
+  ],
+  [
+    "Voicemail detection",
+    "Adapters implemented",
+    "Twilio async AMD (DetectMessageEnd). On a machine the agent stops and leaves a fixed message without name, creditor or debt, or hangs up (VOICEMAIL_ACTION). Contract-tested; not yet run on a live call.",
+  ],
+  [
+    "TTS audio cache",
+    "Implemented",
+    "Sentences built only from fixed templates (no name, amount or date) are synthesised once and replayed in 100 ms chunks; barge-in unchanged. The greeting is rendered privately while the phone rings. Optional disk copy survives restarts.",
+  ],
+  [
+    "Per-call usage & cost",
+    "Implemented",
+    "STT seconds, TTS characters, LLM requests and Twilio call time metered per call; cost = usage × configured prices, unknown when a price is missing. See /usage.",
+  ],
+  [
     "NLU post-training (SFT)",
     "Done on synthetic data",
     "Gemma-2B + LoRA on 1,136 rows; frozen held-out exact match 0% → 90.6% (70B zero-shot 88.0%). Servable via Cloudflare BYO-LoRA (4.1 s p50, so 70B stays live); no customer data. See docs/POST_TRAINING_RESULTS.md.",
@@ -142,6 +168,72 @@ const reveal = {
   whileInView: { opacity: 1, y: 0, filter: "blur(0px)" },
   viewport: { once: true, margin: "-60px" },
 } as const;
+
+type Scaling = NonNullable<Capabilities["scaling"]>;
+
+/** Live scaling / resilience settings of the backend this console talks to. */
+function RuntimeScaling() {
+  const [sc, setSc] = useState<Scaling | null | "old" | "error">(null);
+  const [tel, setTel] = useState<Capabilities["telephony"] | null>(null);
+  useEffect(() => {
+    let live = true;
+    getJSON<Capabilities>("/api/capabilities")
+      .then((c) => {
+        if (!live) return;
+        setSc(c.scaling ?? "old");
+        setTel(c.telephony);
+      })
+      .catch(() => live && setSc("error"));
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (sc === null) return <p className={a.note}>Reading the live backend…</p>;
+  if (sc === "error") return <p className={a.note}>The backend could not be reached, so its live settings are not shown.</p>;
+  if (sc === "old") return <p className={a.note}>This backend predates the shared-store build.</p>;
+  const redis = sc.shared_store === "redis";
+  const rows: [string, string, "ok" | "warn" | "mock", string][] = [
+    ["Shared store", redis ? "Redis" : "In-process", redis ? "ok" : "mock", redis ? "Several replicas can run; state survives a restart." : "Single replica. Set REDIS_URL to run more."],
+    [
+      "Call resume",
+      !sc.call_resume_enabled ? "Off" : sc.resume_survives_restart ? "On · survives restart" : "On · same process only",
+      !sc.call_resume_enabled ? "mock" : sc.resume_survives_restart ? "ok" : "warn",
+      `Up to ${sc.max_call_resumes} resumes per call, same CallSid only.`,
+    ],
+    [
+      "Voicemail detection",
+      tel?.answering_machine_detection === false ? "Off" : tel?.voicemail_action === "hang_up" ? "On · hang up" : "On · leave message",
+      tel?.answering_machine_detection === false ? "mock" : tel?.active ? "ok" : "warn",
+      tel?.active
+        ? "Twilio async AMD: the agent speaks at once; on a machine it stops and leaves a message with no name, creditor or debt."
+        : "Applies to live Twilio calls; telephony is not active on this backend.",
+    ],
+    [
+      "TTS audio cache",
+      sc.tts_cache ? `On · ${sc.tts_cache.shared_entries} sentences` : "Off",
+      sc.tts_cache ? "ok" : "mock",
+      sc.tts_cache
+        ? `${sc.tts_cache.hits} hits / ${sc.tts_cache.misses} misses since start · ${(sc.tts_cache.shared_bytes / 1048576).toFixed(1)} MB. Fixed sentences only; greetings are per call.`
+        : "Every sentence is synthesised live. Set TTS_CACHE_ENABLED=true.",
+    ],
+    ["Cost prices", sc.cost_rates_configured ? "Configured" : "Not set", sc.cost_rates_configured ? "ok" : "warn", sc.cost_rates_configured ? "Costs are estimated on /usage." : "Usage is metered; costs show as unknown."],
+  ];
+  return (
+    <dl className={a.runtime} data-testid="runtime-scaling">
+      {rows.map(([k, v, tone, note]) => (
+        <div key={k}>
+          <dt>{k}</dt>
+          <dd>
+            <Chip tone={tone} dot={tone !== "mock"}>
+              {v}
+            </Chip>
+            <span>{note}</span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 export function Architecture() {
   const [focus, setFocus] = useState<"all" | "llm" | "auth">("all");
@@ -248,6 +340,17 @@ export function Architecture() {
           <p className={a.note}>
             Transitions are validated against an explicit table and recorded with cause and timestamp. Barge-in timestamps: <code>barge_in_detected_at</code>,{" "}
             <code>tts_cancel_requested_at</code>, <code>tts_stopped_at</code>.
+          </p>
+        </m.section>
+
+        <m.section className={a.card} {...reveal} transition={SPRING} aria-labelledby="scaling">
+          <h2 id="scaling" className={a.cardTitle}>
+            Scaling &amp; call recovery <Chip tone="info">live from this backend</Chip>
+          </h2>
+          <RuntimeScaling />
+          <p className={a.note}>
+            A live call is one WebSocket, so it stays on the replica that accepted it without load-balancer stickiness. When the stream drops or a replica shuts down,
+            Twilio follows <code>&lt;Redirect&gt;</code> back to the backend and any replica continues the call from its checkpoint.
           </p>
         </m.section>
 

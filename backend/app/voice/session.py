@@ -48,6 +48,7 @@ from .audio import scale_pcm16
 from .latency import TurnLatency
 from .lifecycle import Lifecycle, Transition, VoiceState
 from .turn_detection import EndOfTurnDetector, TurnDecision
+from .usage import CallUsage
 from .vad import EnergyVAD, VADEventType
 
 log = logging.getLogger(__name__)
@@ -162,6 +163,7 @@ class SessionDeps:
     sleep: Sleep = asyncio.sleep
     recorder: Recorder = field(default_factory=NullRecorder)
     provider_labels: dict[str, str] = field(default_factory=dict)
+    usage: CallUsage = field(default_factory=CallUsage)
 
 
 class VoiceSession:
@@ -214,6 +216,14 @@ class VoiceSession:
         self.ducked_noise = 0  # duck episodes that ended without words (suppressed false barge-ins)
         self.resumed_after_noise = 0
         self._bg: set[asyncio.Task[Any]] = set()
+        # Call resume: a sink that stores checkpoints (shared store), and how often this
+        # call has already been resumed. Checkpoints stop once the session starts ending.
+        self.checkpoint_sink: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+        self.resume_count = 0
+        self.detached = False  # another replica took over this call (see telephony.handle_control)
+        self._ending = False
+        self._cp_pending: dict[str, Any] | None = None
+        self._cp_task: asyncio.Task[None] | None = None
         self.ended = asyncio.Event()
         self.c.audit.subscribe(self._on_audit)
 
@@ -257,6 +267,61 @@ class VoiceSession:
 
     def _emit_state(self) -> None:
         self.emit("state", {"collection": self.c.state.snapshot(), "voice_state": self.state.value})
+        self._checkpoint()
+
+    # ------------------------------------------------------------------ resume
+    def checkpoint_data(self) -> dict[str, Any]:
+        return {
+            **self.c.checkpoint(),
+            # Transcript text is not copied into the checkpoint: only who spoke, so turn numbers
+            # continue where they stopped and the database rows stay unique.
+            "turn_speakers": [t.speaker for t in self.turns],
+            "usage": self.d.usage.to_dict(),
+            "resume_count": self.resume_count,
+        }
+
+    def _checkpoint(self) -> None:
+        if self.checkpoint_sink is None or self._ending or self.lifecycle.terminal:
+            return
+        self._cp_pending = self.checkpoint_data()
+        if self._cp_task is None or self._cp_task.done():
+            self._cp_task = asyncio.ensure_future(self._flush_checkpoints())
+
+    async def _flush_checkpoints(self) -> None:
+        # One writer per session, always the latest state: an older checkpoint can never
+        # overwrite a newer one.
+        while self._cp_pending is not None and self.checkpoint_sink is not None:
+            data, self._cp_pending = self._cp_pending, None
+            try:
+                await self.checkpoint_sink(data)
+            except Exception as e:
+                self._log("checkpoint_failed", logging.WARNING, error=type(e).__name__)
+
+    async def flush_checkpoint(self) -> None:
+        """Write the current state now (server hand-off), bypassing the end-of-call guard."""
+        if self.checkpoint_sink is None or self.lifecycle.terminal:
+            return
+        if self._cp_task is not None and not self._cp_task.done():
+            with contextlib.suppress(Exception):
+                await self._cp_task
+        await self.checkpoint_sink(self.checkpoint_data())
+
+    def restore_checkpoint(self, cp: dict[str, Any], persisted_turns: int = 0) -> None:
+        """Continue a call from a checkpoint written by this or another replica.
+
+        `persisted_turns` (turns already in the database) wins when it is larger: a crash
+        can land between a turn being stored and the next checkpoint, and turn numbers
+        must never be reused."""
+        self.c.restore(cp)
+        now = self.d.controller.clock.now()
+        speakers = [str(sp) for sp in cp.get("turn_speakers") or []]
+        speakers += ["unknown"] * max(0, persisted_turns - len(speakers))
+        self.turns = [Turn(i, sp, "", now) for i, sp in enumerate(speakers)]
+        restored = CallUsage.from_dict(cp.get("usage"))
+        for k, v in restored.to_dict().items():
+            if k != "extra":
+                setattr(self.d.usage, k, v)
+        self.resume_count = int(cp.get("resume_count") or 0) + 1
 
     def _log(self, event: str, level: int = logging.INFO, **fields: Any) -> None:
         """Structured milestone log. Never includes audio bytes or transcript text."""
@@ -272,7 +337,7 @@ class VoiceSession:
         )
 
     # ------------------------------------------------------------------ lifecycle
-    async def start(self, run_background: bool = True) -> None:
+    async def start(self, run_background: bool = True, resumed: bool = False) -> None:
         self._sender = asyncio.create_task(self._send_loop())
         self._log(
             "session_started", input_mode=self.input_mode, language=self.c.lang.value, providers=self.d.provider_labels
@@ -283,6 +348,7 @@ class VoiceSession:
             channel=self.c.state.channel.value,
             input_mode=self.input_mode,
             providers=self.d.provider_labels,
+            resumed=resumed,
         )
         if self.d.stt is not None and self.input_mode == "voice":
             try:
@@ -303,7 +369,7 @@ class VoiceSession:
         lat = TurnLatency(0, "system")
         lat.mark("turn_commit", self._mono())
         lat.mark("nlu_done", self._mono())
-        outcome = self.c.start()
+        outcome = self.c.resume(self.resume_count) if resumed else self.c.start()
         self._applied = True
         lat.mark("policy_done", self._mono())
         self._emit_state()
@@ -312,6 +378,7 @@ class VoiceSession:
     async def end(self, reason: str) -> None:
         if self.lifecycle.terminal:
             return
+        self._ending = True  # the disconnect below must never become a resumable checkpoint
         cur = asyncio.current_task()
         pending = []
         if self._playback and self._playback.task and not self._playback.task.done():
@@ -377,7 +444,49 @@ class VoiceSession:
                 {"turn_index": lt.turn_index, "mode": lt.input_mode, **lt.stages_ms()} for lt in self.latencies
             ],
             "collection": self.c.state.snapshot(),
+            "usage": self.d.usage.to_dict(),
         }
+
+    # ------------------------------------------------------------------ answering machine
+    async def on_answered_by(self, answered_by: str, action: str) -> None:
+        """Apply Twilio's answering-machine detection result (async AMD).
+
+        The agent starts talking as soon as the call connects, so a person never waits for
+        detection. If a machine is detected later, whatever is being said or processed is
+        stopped; then the fixed voicemail message is played, or the call simply ends.
+        """
+        if self.lifecycle.terminal:
+            return
+        self.d.usage.answered_by = answered_by
+        outcome = self.c.on_answered_by(answered_by, action)
+        self._log("answered_by", answered_by=answered_by, ended=self.c.state.ended)
+        if Effect.END_CALL not in outcome.effects:
+            self._emit_state()
+            return
+        cur = asyncio.current_task()
+        self._resume = None
+        self._pending_text = None
+        if self._playback and self._playback.task and not self._playback.task.done():
+            self.gen += 1  # stale audio is never sent again
+            self._playback.task.cancel()
+            with contextlib.suppress(Exception):
+                await self.transport.clear_audio(self.gen)
+        if self._process_task and self._process_task is not cur and not self._process_task.done():
+            self._process_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._process_task
+        self._emit_state()
+        if not outcome.plan.acts:
+            await self.end(self.c.state.ended_reason or "answering_machine")
+            return
+        if self.state == VoiceState.AGENT_SPEAKING:
+            self.lifecycle.to(VoiceState.INTERRUPTED, "answering_machine")
+        if self.lifecycle.can(VoiceState.PROCESSING):
+            self.lifecycle.to(VoiceState.PROCESSING, "answering_machine")
+        lat = TurnLatency(self.c.turn_index, "system")
+        lat.mark("turn_commit", self._mono())
+        lat.mark("policy_done", self._mono())
+        self._process_task = asyncio.create_task(self._respond(outcome, lat))
 
     # ------------------------------------------------------------------ inputs
     async def on_audio(self, pcm16: bytes) -> None:
@@ -731,6 +840,7 @@ class VoiceSession:
         agent_turn = Turn(len(self.turns), "agent", text, self.d.controller.clock.now())
         agent_turn.intent = ",".join(a.value for a in plan.acts)
         self.turns.append(agent_turn)
+        self._checkpoint()
 
         self.emit(
             "agent.speaking",

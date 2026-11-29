@@ -16,11 +16,13 @@ export type TurnRow = {
 export type AuditRow = { id: string; type: string; at: string; turn_index: number | null; data: Row };
 export type LatencyRow = { turn_index: number; input_mode: string; provider_mode: string; stages: Record<string, number> };
 export type SessionDetail = {
-  session: Row & { state?: Row; providers?: Record<string, string> };
+  session: Row & { state?: Row; providers?: Record<string, string>; usage?: Row | null };
   turns: TurnRow[];
   audit: AuditRow[];
   promise: Row | null;
   latency: LatencyRow[];
+  /** Present when the session has metered usage (backend app/voice/usage.py). */
+  cost_estimate?: import("./usage").CostEstimate;
 };
 
 export type DetailErrorCode =

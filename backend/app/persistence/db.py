@@ -19,12 +19,14 @@ log = logging.getLogger(__name__)
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 
 
-def make_engine(url: str) -> AsyncEngine:
+def make_engine(url: str, pool_size: int = 5, max_overflow: int = 5) -> AsyncEngine:
     if url.startswith("sqlite") and ":memory:" in url:
         return create_async_engine(url, poolclass=StaticPool, connect_args={"check_same_thread": False})
     if url.startswith("sqlite"):
         return create_async_engine(url, connect_args={"check_same_thread": False})
-    return create_async_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=5, pool_recycle=1800)
+    return create_async_engine(
+        url, pool_pre_ping=True, pool_size=pool_size, max_overflow=max_overflow, pool_recycle=1800, pool_timeout=10
+    )
 
 
 def _alembic_upgrade(url: str) -> None:

@@ -33,7 +33,7 @@ async def _run(state: AppState, judge: Any = None) -> dict[str, Any]:
 
 @router.post("/api/eval/run")
 async def run_eval(request: Request, state: AppState = Depends(get_state)) -> dict[str, Any]:
-    if not state.limiter.allow("eval", client_ip(request), 3, 600):
+    if not await state.shared.allow("eval", client_ip(request), 3, 600):
         raise HTTPException(429, "evaluation rate limit reached")
     return await _run(state)
 

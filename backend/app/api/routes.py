@@ -76,6 +76,9 @@ async def ready(state: AppState = Depends(get_state)) -> Any:
     except Exception as e:
         ok = False
         deps["database"] = {"status": "error", "error": type(e).__name__}
+    shared_ok = await state.shared.ping()
+    ok = ok and shared_ok
+    deps["shared_store"] = {"status": "ok" if shared_ok else "error", "kind": state.shared.kind}
     deps["providers"] = state.providers.labels
     deps["telephony"] = "active" if state.settings.telephony_active else "disabled"
     body = {
@@ -115,6 +118,8 @@ async def capabilities(state: AppState = Depends(get_state)) -> dict[str, Any]:
             "allowed_numbers_configured": len(s.allowed_call_numbers),
             "allow_any_number": s.demo_call_allow_any_number,
             "transfer_number_configured": bool(s.twilio_transfer_number),
+            "answering_machine_detection": s.amd_enabled,
+            "voicemail_action": s.voicemail_action,
         },
         "languages": ["en", "ja"],
         "latency_budget_ms": 1500,
@@ -129,6 +134,18 @@ async def capabilities(state: AppState = Depends(get_state)) -> dict[str, Any]:
         },
         "transcript_retention_days": s.transcript_retention_days,
         "raw_audio_persisted": False,
+        "scaling": {
+            "shared_store": state.shared.kind,  # "memory" (single replica) | "redis"
+            "multi_replica_ready": state.shared.shared,
+            "call_resume_enabled": s.call_resume_enabled,
+            # Without Redis a resume only works inside one process (dropped stream, not a restart).
+            "resume_survives_restart": s.call_resume_enabled and state.shared.shared,
+            "max_call_resumes": s.max_call_resumes,
+            "tts_cache": (state.providers.tts.stats() if hasattr(state.providers.tts, "stats") else None),
+            "cost_rates_configured": any(
+                (s.cost_telephony_per_min, s.cost_stt_per_min, s.cost_tts_per_1k_chars, s.cost_llm_per_request)
+            ),
+        },
     }
 
 
@@ -152,7 +169,23 @@ async def session_detail(
     if d["session"].get("channel") == "phone":
         # Phone sessions involve a real person's voice/number: operator only.
         require_operator(request, state)
+    if d["session"].get("usage"):
+        from ..voice.usage import estimate_cost, rates_from_settings
+
+        d["cost_estimate"] = estimate_cost(d["session"]["usage"], rates_from_settings(state.settings))
     return d
+
+
+@router.get("/api/metrics/usage")
+async def usage_metrics(limit: int = 200, state: AppState = Depends(get_state)) -> dict[str, Any]:
+    """Per-call usage and estimated cost, aggregated (no per-person data)."""
+    from ..voice.usage import rates_from_settings, summarize_usage
+
+    return {
+        "note": "Usage is metered per call. Cost is usage x the COST_* rates in settings; components "
+        "without a configured rate are reported as unknown rather than guessed.",
+        **summarize_usage(await state.repo.usage_rows(limit), rates_from_settings(state.settings)),
+    }
 
 
 @router.get("/api/metrics/latency")

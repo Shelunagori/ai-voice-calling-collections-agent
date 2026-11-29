@@ -48,6 +48,8 @@ class Act(StrEnum):
     STOP_CONTACT_ACK = "STOP_CONTACT_ACK"
     CLARIFY = "CLARIFY"
     REPROMPT_SILENCE = "REPROMPT_SILENCE"
+    VOICEMAIL = "VOICEMAIL"  # message left on an answering machine: no name, no creditor, no debt
+    RESUMED = "RESUMED"  # the call's media stream was restored after a drop / server hand-off
     SILENCE_END = "SILENCE_END"
     CLOSING = "CLOSING"
 
@@ -201,6 +203,17 @@ T: dict[Act, dict[Language, str]] = {
     Act.REPROMPT_SILENCE: {
         Language.EN: "Hello, are you still there?",
         Language.JA: "もしもし、聞こえていらっしゃいますか。",
+    },
+    Act.VOICEMAIL: {
+        # Anyone may hear a voicemail box: nothing about who is called, by whom, or why.
+        Language.EN: "Hello, this is an automated assistant with a message about a personal business matter. "
+        "Please call this number back at your convenience. Thank you, goodbye.",
+        Language.JA: "お世話になっております。自動音声アシスタントより、個人的なご用件でお電話いたしました。"
+        "お手数ですが、こちらの番号まで折り返しお電話をお願いいたします。失礼いたします。",
+    },
+    Act.RESUMED: {
+        Language.EN: "Sorry about that, we were briefly disconnected.",
+        Language.JA: "失礼いたしました。通話が一時的に途切れておりました。",
     },
     Act.SILENCE_END: {
         Language.EN: "I haven't heard anything, so I'll end the call now. Goodbye.",

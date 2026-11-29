@@ -91,6 +91,13 @@ class ConversationController:
         self.turn_index = 0
         self.last_agent_text = ""
 
+    @staticmethod
+    def greeting_text(debtor: DebtorProfile, lang: Language) -> str:
+        """The exact first utterance of a call, so it can be synthesised while the phone rings.
+        Must match `start()`: tests compare the two."""
+        name = debtor.display_name_ja if lang == Language.JA else debtor.full_name
+        return ResponsePlan(acts=[Act.GREETING], language=lang, slots={"org": ORG_NAME[lang], "name": name}).render()
+
     # ------------------------------------------------------------------ helpers
     @property
     def lang(self) -> Language:
@@ -176,6 +183,80 @@ class ConversationController:
         self.audit.record(AuditType.IDENTITY_CHALLENGE, 0, factor="name_confirmation")
         self._record(self.policy.evaluate_disclosure(self.state, self.clock.now()), out)
         self._plan([Act.GREETING], out)
+        return out
+
+    # ------------------------------------------------------------------ resume
+    def checkpoint(self) -> dict[str, object]:
+        """Everything needed to continue this conversation in another process."""
+        return {
+            "collection": self.state.snapshot(),
+            "turn_index": self.turn_index,
+            "last_agent_text": self.last_agent_text,
+        }
+
+    def restore(self, cp: dict[str, object]) -> None:
+        """Load a checkpoint taken on the same phone call (same CallSid).
+
+        Identity stays as it was: it is the same live call with the same person. What the
+        caller may not have heard is never assumed heard: a read-back must be played again
+        before a "yes" can confirm a promise (D4).
+        """
+        col = cp["collection"]
+        assert isinstance(col, dict)
+        st = CollectionState.from_snapshot(col)
+        if st.session_id != self.state.session_id:
+            raise ValueError("checkpoint belongs to another session")
+        st.readback_delivered = False
+        st.silence_reprompts = 0
+        self.state = st
+        self.turn_index = int(cp.get("turn_index") or 0)  # type: ignore[call-overload]
+        self.last_agent_text = str(cp.get("last_agent_text") or "")
+
+    def resume(self, resume_count: int) -> TurnOutcome:
+        """First utterance after the media stream was restored: apologise, re-ask."""
+        out = self._new_outcome()
+        if self.state.ended:
+            self._plan([Act.CLOSING], out)
+            out.effects.append(Effect.END_CALL)
+            return out
+        self.audit.record(
+            AuditType.CALL_RESUMED,
+            self.turn_index,
+            phase=self.state.phase.value,
+            identity_status=self.state.identity_status.value,
+            resume_count=resume_count,
+        )
+        self._plan([Act.RESUMED, *self._current_question()], out)
+        return out
+
+    # ------------------------------------------------------------------ answering machine
+    def on_answered_by(self, answered_by: str, action: str) -> TurnOutcome:
+        """Twilio's answering-machine detection result for this call.
+
+        `human` / `unknown`: recorded, the conversation continues. A machine or fax ends the
+        call. With action "leave_message" and a finished machine greeting (beep / silence),
+        a fixed message is left that says nothing about the person, the creditor or the debt;
+        otherwise the call is ended without speaking. A pending proposal never survives.
+        """
+        out = self._new_outcome()
+        machine = answered_by.startswith("machine") or answered_by == "fax"
+        leave = machine and action == "leave_message" and answered_by.startswith("machine_end")
+        self.audit.record(
+            AuditType.CALL_ANSWERED_BY,
+            self.turn_index,
+            answered_by=answered_by,
+            action=("leave_message" if leave else "hang_up") if machine else "continue",
+        )
+        if not machine or self.state.ended:
+            out.plan = ResponsePlan(acts=[], language=self.lang)
+            return out
+        if self.state.promise_status == PromiseStatus.PENDING_CONFIRMATION:
+            self.state.promise_status = PromiseStatus.NONE
+        self._end(out, "voicemail_left" if leave else "answering_machine")
+        if leave:
+            self._plan([Act.VOICEMAIL], out)
+        else:
+            out.plan = ResponsePlan(acts=[], language=self.lang, end_call=True)
         return out
 
     def on_silence(self) -> TurnOutcome:

@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     # database (logged CRITICAL). Never on by default; not for normal production use.
     allow_ephemeral_database: bool = False
     seed_demo_data: bool = True
+    # PostgreSQL connection pool per process. Session events are written in batches (one
+    # connection per batch), so a small pool serves many calls; raise it with replicas in mind.
+    db_pool_size: int = 5
+    db_max_overflow: int = 5
     transcript_retention_days: int = 30
 
     frontend_url: str = "http://localhost:3000"
@@ -40,7 +44,7 @@ class Settings(BaseSettings):
     cors_extra_origins: str = ""
 
     # Provider selection
-    llm_provider: Literal["mock", "cloudflare"] = "mock"
+    llm_provider: Literal["mock", "cloudflare", "ollama"] = "mock"
     stt_provider: Literal["mock", "cartesia"] = "mock"
     tts_provider: Literal["mock", "cartesia"] = "mock"
     response_mode: Literal["template", "llm"] = "template"
@@ -56,6 +60,12 @@ class Settings(BaseSettings):
     cloudflare_ai_lora_model: str = "@cf/google/gemma-2b-it-lora"
     cloudflare_judge_model: str = ""
     llm_timeout_s: float = 2.5
+
+    # Self-hosted interpreter (Ollama): the post-trained Gemma-2B + LoRA merged into a GGUF
+    # (training/serving/). OLLAMA_JSON_SCHEMA constrains decoding to the action schema.
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "vca-nlu-q8"
+    ollama_json_schema: bool = True
     llm_max_retries: int = 1
 
     # Cartesia
@@ -95,6 +105,41 @@ class Settings(BaseSettings):
     trust_proxy_headers: bool = True
     rate_limit_sessions_per_minute: int = 10
     rate_limit_calls_per_hour: int = 5
+
+    # Shared state for multiple replicas (pending calls, rate limits, call checkpoints,
+    # session owners). Empty = in-process store, single replica (the previous behaviour).
+    redis_url: str = ""
+    # Resume a phone call on the same CallSid after the media stream dropped, the server
+    # crashed or a redeploy handed it off. Survives a process restart only with REDIS_URL.
+    call_resume_enabled: bool = True
+    max_call_resumes: int = 2
+
+    # Answering-machine detection (Twilio async AMD, billed per call by Twilio). On a machine:
+    # "leave_message" plays a fixed message with no name, creditor or debt; "hang_up" ends the call.
+    amd_enabled: bool = True
+    voicemail_action: Literal["leave_message", "hang_up"] = "leave_message"
+
+    # Text-to-speech audio cache (providers/tts_cache.py). Only placeholder-free template text
+    # is shared; a call's greeting is rendered privately while the phone rings.
+    tts_cache_enabled: bool = True
+    tts_cache_max_mb: int = 32
+    tts_cache_dir: str = ""  # optional: keep shared entries across restarts
+    tts_cache_prewarm: bool = True  # synthesise every static template at startup (paid once)
+
+    # Mock-provider realism, for load tests only (no effect on real providers). Defaults keep the
+    # mocks instant. MOCK_STT_SCRIPT: "|"-separated lines every simulated caller says, in order.
+    mock_llm_latency_ms: int = 0  # > 0: mock LLM in the NLU path with this delay
+    mock_stt_script: str = ""
+    mock_stt_final_delay_ms: int = 0
+    mock_tts_first_audio_ms: int = 0
+
+    # Cost estimation (per-call usage x these rates). 0 = not configured: the estimate is
+    # then reported as unknown instead of guessing. Set them from your own provider invoices.
+    cost_currency: str = "USD"
+    cost_telephony_per_min: float = 0.0
+    cost_stt_per_min: float = 0.0
+    cost_tts_per_1k_chars: float = 0.0
+    cost_llm_per_request: float = 0.0
 
     # Demo policy (simulated; NOT legal requirements)
     # POLICY_COUNTRY=JP applies the simulated calling window below to outbound contact.
@@ -167,6 +212,8 @@ class Settings(BaseSettings):
         return origins
 
     def effective_llm_provider(self) -> str:
+        if self.llm_provider == "ollama" and self.ollama_base_url:
+            return "ollama"
         return "cloudflare" if self.llm_provider == "cloudflare" and self.cloudflare_configured else "mock"
 
     def effective_stt_provider(self) -> str:

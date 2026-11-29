@@ -4,8 +4,11 @@ parameters; nothing from model output is ever interpolated into SQL."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import contextvars
 import logging
 import uuid
+from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -35,11 +38,34 @@ def _dt(v: Any) -> datetime:
     return datetime.fromisoformat(str(v))
 
 
+_batch_conn: contextvars.ContextVar[Any] = contextvars.ContextVar("repo_batch_conn", default=None)
+
+
 class Repository:
     def __init__(self, engine: AsyncEngine) -> None:
         self.engine = engine
 
     # ------------------------------------------------------------------ seed
+    @contextlib.asynccontextmanager
+    async def batch(self) -> AsyncIterator[None]:
+        """Run every write inside this block in one transaction (DbRecorder batches)."""
+        async with self.engine.begin() as conn:
+            token = _batch_conn.set(conn)
+            try:
+                yield
+            finally:
+                _batch_conn.reset(token)
+
+    @contextlib.asynccontextmanager
+    async def _tx(self) -> AsyncIterator[Any]:
+        """The surrounding batch transaction if there is one, else a transaction of its own."""
+        conn = _batch_conn.get()
+        if conn is not None:
+            yield conn
+            return
+        async with self.engine.begin() as own:
+            yield own
+
     async def seed_demo_data(self, reset: bool = False) -> int:
         """Idempotently upsert the synthetic scenarios. `reset` restores account flags."""
         n = 0
@@ -244,8 +270,38 @@ class Repository:
         return dict(row) if row else None
 
     async def update_session_status(self, session_id: uuid.UUID, **values: Any) -> None:
-        async with self.engine.begin() as conn:
+        async with self._tx() as conn:
             await conn.execute(t.voice_sessions.update().where(t.voice_sessions.c.id == session_id).values(**values))
+
+    async def merge_usage(
+        self, session_id: uuid.UUID | None = None, values: dict[str, Any] | None = None, *, call_id: str | None = None
+    ) -> int:
+        """Merge `values` into voice_sessions.usage, by session id or by telephony call id.
+        Telephony seconds arrive from Twilio after the media stream closed, so the two writers
+        (session end, status callback) can come in either order: each merges, neither overwrites.
+        A resumed call keeps its session id, so it still has a single row."""
+        if not values:
+            return 0
+        col = t.voice_sessions.c
+        cond = col.id == session_id if session_id is not None else col.call_id == call_id
+        async with self._tx() as conn:
+            rows = (await conn.execute(sa.select(col.id, col.usage).where(cond))).all()
+            for rid, cur in rows:
+                await conn.execute(
+                    t.voice_sessions.update().where(col.id == rid).values(usage={**(cur or {}), **values})
+                )
+        return len(rows)
+
+    async def usage_rows(self, limit: int = 200) -> list[dict[str, Any]]:
+        col = t.voice_sessions.c
+        q = (
+            sa.select(col.id, col.channel, col.call_status, col.promise_status, col.ended_reason, col.usage)
+            .where(col.usage.is_not(None))
+            .order_by(col.started_at.desc())
+            .limit(min(limit, 1000))
+        )
+        async with self.engine.connect() as conn:
+            return [dict(r) for r in (await conn.execute(q)).mappings().all()]
 
     async def list_sessions(self, limit: int = 20) -> list[dict[str, Any]]:
         cols = [
@@ -308,7 +364,7 @@ class Repository:
 
     # ------------------------------------------------------------------ writes from the runtime
     async def insert_turn(self, session_id: uuid.UUID, payload: dict[str, Any], speaker: str, at: datetime) -> None:
-        async with self.engine.begin() as conn:
+        async with self._tx() as conn:
             await conn.execute(
                 t.conversation_turns.insert().values(
                     id=uuid.uuid4(),
@@ -325,10 +381,17 @@ class Repository:
                 )
             )
 
+    async def turn_count(self, session_id: uuid.UUID) -> int:
+        """Next free turn number (seq is shared by caller and agent turns)."""
+        col = t.conversation_turns.c
+        async with self.engine.connect() as conn:
+            top = (await conn.execute(sa.select(sa.func.max(col.seq)).where(col.session_id == session_id))).scalar()
+        return 0 if top is None else int(top) + 1
+
     async def insert_audit(self, payload: dict[str, Any]) -> None:
         sid = _uuid(payload["session_id"])
         at = _dt(payload["at"])
-        async with self.engine.begin() as conn:
+        async with self._tx() as conn:
             await conn.execute(
                 t.call_events.insert().values(
                     id=_uuid(payload["event_id"]),
@@ -360,7 +423,7 @@ class Repository:
         """Insert the confirmed promise. The UNIQUE(session_id) constraint makes this
         idempotent even if the event is delivered twice."""
         try:
-            async with self.engine.begin() as conn:
+            async with self._tx() as conn, conn.begin_nested():  # savepoint: a duplicate never aborts a batch
                 await conn.execute(
                     t.payment_promises.insert().values(
                         id=_uuid(data["promise_id"]),
@@ -389,7 +452,7 @@ class Repository:
         """Persist a stop-contact request for the account, its debtor (every account of
         that debtor) and, on phone calls, the contact point. Idempotent; the first
         timestamp is kept."""
-        async with self.engine.begin() as conn:
+        async with self._tx() as conn:
             if debtor_id is None:
                 debtor_id = (
                     await conn.execute(
@@ -423,7 +486,7 @@ class Repository:
     async def insert_latency(self, session_id: uuid.UUID, payload: dict[str, Any], at: datetime) -> None:
         providers = payload.get("providers") or {}
         mode = ",".join(f"{k}={v}" for k, v in sorted(providers.items())) or "unknown"
-        async with self.engine.begin() as conn:
+        async with self._tx() as conn:
             await conn.execute(
                 t.turn_latencies.insert().values(
                     id=uuid.uuid4(),
@@ -493,6 +556,29 @@ def _json_row(r: Any) -> dict[str, Any]:
     return out
 
 
+BATCH_MAX = 200
+
+
+def _coalesce(batch: list[tuple[str, dict[str, Any]]]) -> list[tuple[str, dict[str, Any]]]:
+    """Drop session-row updates that a later event in the same batch overwrites anyway.
+    "state" rewrites the whole status row; "lifecycle" and "state" both set voice_state.
+    Inserts (audit, turns, latency) are never dropped."""
+    out: list[tuple[str, dict[str, Any]]] = []
+    later_state = later_voice = False
+    for kind, p in reversed(batch):
+        if kind == "state":
+            if later_state:
+                continue
+            later_state = later_voice = True
+        elif kind == "lifecycle":
+            if later_voice:
+                continue
+            later_voice = True
+        out.append((kind, p))
+    out.reverse()
+    return out
+
+
 class DbRecorder:
     """Persists session events off the hot path via its own queue and writer task."""
 
@@ -515,11 +601,17 @@ class DbRecorder:
         self._q: asyncio.Queue[tuple[str, dict[str, Any]] | None] = asyncio.Queue(maxsize=5000)
         self._task: asyncio.Task[None] | None = None
         self.failures = 0
+        self.batches = 0
+        # Set when another replica took over this call: its session row is written by the
+        # new owner, so this recorder stops writing session-level status (audit still goes in).
+        self.detached = False
 
     def start(self) -> None:
         self._task = asyncio.create_task(self._run())
 
     async def record(self, kind: str, payload: dict[str, Any]) -> None:
+        if self.detached and kind in {"state", "lifecycle", "session.ended"}:
+            return
         if kind in {"audit", "turn.caller", "turn.agent", "state", "latency", "session.ended", "lifecycle"}:
             try:
                 self._q.put_nowait((kind, payload))
@@ -536,15 +628,39 @@ class DbRecorder:
             self._task.cancel()
 
     async def _run(self) -> None:
-        while True:
+        """Write queued events in batches: one transaction (one pooled connection) per batch
+        instead of one per event. Under load this was the difference between a working audit
+        trail and connection-pool timeouts (loadtest/RESULTS.md)."""
+        stop = False
+        while not stop:
             item = await self._q.get()
             if item is None:
                 return
+            batch = [item]
+            while len(batch) < BATCH_MAX:
+                try:
+                    nxt = self._q.get_nowait()
+                except asyncio.QueueEmpty:
+                    break
+                if nxt is None:
+                    stop = True
+                    break
+                batch.append(nxt)
+            batch = _coalesce(batch)
             try:
-                await self._write(*item)
-            except Exception:
-                self.failures += 1
-                log.exception("db_recorder_write_failed", extra={"kind": item[0]})
+                async with self.repo.batch():
+                    for kind, p in batch:
+                        await self._write(kind, p)
+                self.batches += 1
+            except Exception as e:
+                # One bad event must not lose the others: retry them one by one.
+                log.warning("db_recorder_batch_failed", extra={"events": len(batch), "error": type(e).__name__})
+                for kind, p in batch:
+                    try:
+                        await self._write(kind, p)
+                    except Exception:
+                        self.failures += 1
+                        log.exception("db_recorder_write_failed", extra={"kind": kind})
 
     async def _write(self, kind: str, p: dict[str, Any]) -> None:
         now = self._now()
@@ -586,4 +702,10 @@ class DbRecorder:
         elif kind == "latency":
             await self.repo.insert_latency(sid, p, now)
         elif kind == "session.ended":
-            await self.repo.update_session_status(sid, summary=p.get("summary"), ended_at=now)
+            summary = p.get("summary") or {}
+            usage = dict(summary.get("usage") or {})
+            for k in ("telephony_seconds", "answered_by"):  # reported by Twilio, not by the session
+                if not usage.get(k):
+                    usage.pop(k, None)
+            await self.repo.merge_usage(sid, usage)
+            await self.repo.update_session_status(sid, summary=summary, ended_at=now)

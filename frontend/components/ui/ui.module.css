@@ -886,6 +886,9 @@
 .bannerBad {
   --c: var(--bad);
 }
+.bannerWarn {
+  --c: var(--warn);
+}
 
 @media (prefers-reduced-motion: reduce) {
   .grad,

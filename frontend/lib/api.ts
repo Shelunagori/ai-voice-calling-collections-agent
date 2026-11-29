@@ -60,12 +60,24 @@ export type Capabilities = {
     allowed_numbers_configured: number;
     allow_any_number?: boolean;
     transfer_number_configured: boolean;
+    answering_machine_detection?: boolean;
+    voicemail_action?: "leave_message" | "hang_up" | string;
   };
   languages: string[];
   latency_budget_ms: number;
   policy: Record<string, string | number>;
   transcript_retention_days: number;
   raw_audio_persisted: boolean;
+  /** Absent on backends older than the shared-store build. */
+  scaling?: {
+    shared_store: "memory" | "redis" | string;
+    multi_replica_ready: boolean;
+    call_resume_enabled: boolean;
+    resume_survives_restart: boolean;
+    max_call_resumes: number;
+    tts_cache?: { shared_entries: number; shared_bytes: number; private_entries: number; hits: number; misses: number } | null;
+    cost_rates_configured: boolean;
+  };
 };
 
 export type Scenario = {

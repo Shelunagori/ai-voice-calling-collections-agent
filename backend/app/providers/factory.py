@@ -34,6 +34,17 @@ def build_providers(s: Settings) -> Providers:
                 s.cloudflare_account_id, s.cloudflare_api_token, s.cloudflare_ai_model, s.llm_max_retries
             )
             labels["llm"] = f"cloudflare:{s.cloudflare_ai_model}"
+    elif s.effective_llm_provider() == "ollama":
+        from .ollama_llm import OllamaLLM
+
+        llm = OllamaLLM(
+            s.ollama_base_url, s.ollama_model, json_schema=s.ollama_json_schema, max_retries=s.llm_max_retries
+        )
+        labels["llm"] = f"ollama:{s.ollama_model}"
+    elif s.mock_llm_latency_ms > 0:
+        # Load testing: keep the LLM code path (and its latency) with a rule-backed mock.
+        llm = MockLLM(latency_s=s.mock_llm_latency_ms / 1000)
+        labels["llm"] = f"mock-llm:{s.mock_llm_latency_ms}ms"
     else:
         # In mock mode the rules parser is the language layer; no LLM object is used.
         llm = None
@@ -46,7 +57,8 @@ def build_providers(s: Settings) -> Providers:
         stt = CartesiaSTT(s.cartesia_api_key, s.cartesia_stt_model, s.cartesia_version, time.monotonic)
         labels["stt"] = f"cartesia:{s.cartesia_stt_model}"
     else:
-        stt = MockSTT(time.monotonic)
+        script = [x.strip() for x in s.mock_stt_script.split("|") if x.strip()]
+        stt = MockSTT(time.monotonic, script, final_delay_s=s.mock_stt_final_delay_ms / 1000, per_stream=bool(script))
         labels["stt"] = "mock"
 
     tts: Any
@@ -63,15 +75,23 @@ def build_providers(s: Settings) -> Providers:
         )
         labels["tts"] = f"cartesia:{s.cartesia_tts_model}"
     else:
-        tts = MockTTS(s.audio_sample_rate)
+        tts = MockTTS(s.audio_sample_rate, first_chunk_delay_s=s.mock_tts_first_audio_ms / 1000)
         labels["tts"] = "mock"
+    if s.tts_cache_enabled:
+        from .tts_cache import CachingTTS
+
+        tts = CachingTTS(tts, max_bytes=s.tts_cache_max_mb * 1024 * 1024, cache_dir=s.tts_cache_dir)
 
     telephony: Any
     if s.telephony_active:
         from .twilio import TwilioTelephony
 
         telephony = TwilioTelephony(
-            s.twilio_account_sid, s.twilio_auth_token, s.twilio_phone_number, s.twilio_webhook_base_url
+            s.twilio_account_sid,
+            s.twilio_auth_token,
+            s.twilio_phone_number,
+            s.twilio_webhook_base_url,
+            machine_detection=s.amd_enabled,
         )
         labels["telephony"] = "twilio"
     else:

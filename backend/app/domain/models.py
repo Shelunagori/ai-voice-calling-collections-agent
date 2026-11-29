@@ -199,6 +199,46 @@ class CollectionState:
         """No further caller turn may change state (call over, or handed to a human)."""
         return self.call_status in TERMINAL_CALL_STATUSES or self.phase == DialogPhase.ENDED
 
+    @classmethod
+    def from_snapshot(cls, d: dict[str, Any]) -> CollectionState:
+        """Inverse of `snapshot()`: rebuild the typed state (used to resume a call)."""
+        d = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
+
+        def opt(v: Any, f: Any) -> Any:
+            return None if v is None else f(v)
+
+        p = d.get("promise")
+        promise = None
+        if p:
+            promise = PaymentPromise(
+                promise_id=uuid.UUID(p["promise_id"]),
+                amount=int(p["amount"]),
+                currency=p["currency"],
+                due_date=date.fromisoformat(p["due_date"]),
+                confirmation_turn=int(p["confirmation_turn"]),
+                confirmed_at=datetime.fromisoformat(p["confirmed_at"]),
+                policy_decision_ids=[uuid.UUID(x) for x in p.get("policy_decision_ids", [])],
+            )
+        pd = d.get("partial_dob")
+        return cls(
+            **{
+                **d,
+                "session_id": uuid.UUID(d["session_id"]),
+                "debtor_id": uuid.UUID(d["debtor_id"]),
+                "account_id": uuid.UUID(d["account_id"]),
+                "language": Language(d["language"]),
+                "channel": Channel(d["channel"]),
+                "identity_status": IdentityStatus(d["identity_status"]),
+                "partial_dob": DobParts(**pd) if pd else None,
+                "proposed_date": opt(d.get("proposed_date"), date.fromisoformat),
+                "promise_status": PromiseStatus(d["promise_status"]),
+                "promise": promise,
+                "transfer_status": TransferStatus(d["transfer_status"]),
+                "call_status": CallStatus(d["call_status"]),
+                "phase": DialogPhase(d["phase"]),
+            }
+        )
+
     def snapshot(self) -> dict[str, Any]:
         """JSON-safe snapshot. Balance fields are included because this is the
         operator view; the *caller-facing* disclosure guard lives in the response layer."""

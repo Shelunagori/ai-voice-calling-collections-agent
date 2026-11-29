@@ -156,13 +156,14 @@ export function latencySummary(rows: LatencyRow[]): StageSummary[] {
   });
 }
 
-export type EndCategory = "completed_with_promise" | "caller_hangup" | "transfer" | "stop_contact" | "error_or_disconnect" | "completed" | "in_progress";
+export type EndCategory = "voicemail" | "completed_with_promise" | "caller_hangup" | "transfer" | "stop_contact" | "error_or_disconnect" | "completed" | "in_progress";
 
 export function endState(s: Row): { category: EndCategory; reason: string; callStatus: string } {
   const reason = String(s.ended_reason ?? "");
   const callStatus = String(s.call_status ?? "");
   let category: EndCategory = "completed";
   if (!reason && !["COMPLETED", "DISCONNECTED", "FAILED", "TRANSFER_REQUESTED"].includes(callStatus)) category = "in_progress";
+  else if (reason === "voicemail_left" || reason === "answering_machine") category = "voicemail";
   else if (s.promise_status === "CONFIRMED" || reason === "completed_with_promise") category = "completed_with_promise";
   else if (s.human_transfer_requested || reason.includes("transfer")) category = "transfer";
   else if (s.stop_contact || reason.startsWith("stop_contact")) category = "stop_contact";
