@@ -39,8 +39,11 @@ export default function DemoPage() {
   const [modeChoice, setMode] = useState<"auto" | "text" | "voice">("auto");
   const [speakMock, setSpeakMock] = useState(true);
   // "Noisy place": withhold the mic while the agent talks (read from a ref inside the mic callback).
-  const [noisyPlace, setNoisyPlace] = useState(false);
-  const holdMic$ = useRef({ noisy: false, agentSpeaking: false });
+  // On by default: most demo callers are on laptop speakers, where the agent's own voice or room noise barges in.
+  const [noisyPlace, setNoisyPlace] = useState(true);
+  const holdMic$ = useRef({ noisy: true, agentSpeaking: false, muted: false });
+  // Caller-side mute during a call: the server receives silence, so a turn in progress still ends cleanly.
+  const [micMuted, setMicMuted] = useState(false);
   const [draft, setDraft] = useState("");
   const [state, dispatch] = useReducer(reduce, initialState);
   const manager = useRef<SessionManager | null>(null);
@@ -69,7 +72,13 @@ export default function DemoPage() {
 
   const getManager = useCallback(() => {
     if (!meter.current) meter.current = new LevelMeter();
-    if (!manager.current) manager.current = new SessionManager(meteredDeps(meter.current, () => holdMic$.current.noisy && holdMic$.current.agentSpeaking));
+    if (!manager.current) manager.current = new SessionManager(
+        meteredDeps(
+          meter.current,
+          () => holdMic$.current.noisy && holdMic$.current.agentSpeaking,
+          () => holdMic$.current.muted,
+        ),
+      );
     return manager.current;
   }, []);
 
@@ -111,8 +120,8 @@ export default function DemoPage() {
     live$.current = { voiceState: state.voiceState, inCall, voice: inputMode === "voice", bargeAt };
   }, [state.voiceState, inCall, inputMode, bargeAt]);
   useEffect(() => {
-    holdMic$.current = { noisy: noisyPlace, agentSpeaking: state.voiceState === "AGENT_SPEAKING" };
-  }, [noisyPlace, state.voiceState]);
+    holdMic$.current = { noisy: noisyPlace, agentSpeaking: state.voiceState === "AGENT_SPEAKING", muted: micMuted };
+  }, [noisyPlace, state.voiceState, micMuted]);
   const signal = useRef<() => OrbSignal>(() => ({ state: "IDLE", amp: 0 }));
   useEffect(() => {
     signal.current = () => {
@@ -214,6 +223,7 @@ export default function DemoPage() {
   const reset = () => {
     stopSpeaking();
     lastSpoken.current = "";
+    setMicMuted(false);
     manager.current?.stop();
     dispatch({ kind: "reset" });
   };
@@ -258,6 +268,17 @@ export default function DemoPage() {
                     <div className={d.ctrlRow}>
                       {state.status !== "ended" ? (
                         <>
+                          {inputMode === "voice" && (
+                            <button
+                              className={ui.ghostBtn}
+                              onClick={() => setMicMuted((v) => !v)}
+                              aria-pressed={micMuted}
+                              data-testid="mute-toggle"
+                              disabled={state.status !== "live"}
+                            >
+                              {micMuted ? "Unmute" : "Mute"}
+                            </button>
+                          )}
                           <button className={ui.ghostBtn} onClick={interrupt} disabled={state.voiceState !== "AGENT_SPEAKING"}>
                             Interrupt agent
                           </button>
@@ -272,7 +293,7 @@ export default function DemoPage() {
                       )}
                     </div>
                     <Timeline lifecycle={state.lifecycle} bargeIns={state.bargeIns as RawBargeIn[]} nowServer={nowServer} elapsedMs={elapsed} />
-                    <CallControlsHint voice={inputMode === "voice"} />
+                    <CallControlsHint voice={inputMode === "voice"} muted={micMuted && state.status === "live"} />
                   </m.div>
                 )}
               </AnimatePresence>

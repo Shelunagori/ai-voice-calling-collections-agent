@@ -56,8 +56,13 @@ export class LevelMeter {
  * browserDeps() with metering wrappers around the real player and microphone.
  * `holdMic()` returning true withholds microphone frames from the server (still metered locally): the
  * "Noisy place" option uses it while the agent is talking, so street noise cannot interrupt the agent.
+ * `muteMic()` returning true replaces microphone frames with silence (the caller's Mute button).
  */
-export function meteredDeps(meter: LevelMeter, holdMic: () => boolean = () => false): ClientDeps {
+export function meteredDeps(
+  meter: LevelMeter,
+  holdMic: () => boolean = () => false,
+  muteMic: () => boolean = () => false,
+): ClientDeps {
   const base = browserDeps();
   return {
     ...base,
@@ -81,8 +86,11 @@ export function meteredDeps(meter: LevelMeter, holdMic: () => boolean = () => fa
       return {
         start: (onFrame) =>
           mic.start((buf) => {
-            meter.micFrame(buf);
-            if (!holdMic()) onFrame(buf);
+            // Muted: send silence of the same length rather than nothing, so the server's end-of-turn
+            // detection still sees the caller stop speaking (dropping frames could leave a turn open).
+            const out = muteMic() ? new ArrayBuffer(buf.byteLength) : buf;
+            meter.micFrame(out);
+            if (!holdMic()) onFrame(out);
           }),
         stop: () => mic.stop(),
       };
