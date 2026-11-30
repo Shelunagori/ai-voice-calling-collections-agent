@@ -56,10 +56,10 @@ export function Composer({
 }
 
 /** Honest note about where the orb's level comes from. */
-export function CallControlsHint({ voice }: { voice: boolean }) {
+export function CallControlsHint({ voice, muted = false }: { voice: boolean; muted?: boolean }) {
   return (
-    <p className={ui.fine} style={{ textAlign: "center" }}>
-      {voice ? "Orb level: live microphone and agent playback." : "Typed mode · orb level is synthesized from the live voice state."}
+    <p className={ui.fine} style={{ textAlign: "center" }} role="status">
+      {muted ? "Microphone muted: the agent hears silence. Press Unmute to speak." : voice ? "Orb level: live microphone and agent playback." : "Typed mode · orb level is synthesized from the live voice state."}
     </p>
   );
 }
